@@ -24,6 +24,9 @@ importers:
       '@playwright/test':
         specifier: ^1.66.1
         version: 1.66.1
+      '@turf/distance':
+        specifier: ^7.5.1
+        version: 7.5.1
       '@types/geojson':
         specifier: ^7946.0.16
         version: 7946.0.16
@@ -45,6 +48,9 @@ importers:
       oxlint:
         specifier: ^1.78.0
         version: 1.98.0
+      polygon-clipping:
+        specifier: ^0.15.7
+        version: 0.15.7
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -897,14 +903,23 @@ packages:
   '@turf/distance@6.5.0':
     resolution: {integrity: sha512-xzykSLfoURec5qvQJcfifw/1mJa+5UwByZZ5TZ8iaqjGYN0vomhV9aiSLeYdUGtYRESZ+DYC/OzY+4RclZYgMg==}
 
+  '@turf/distance@7.5.1':
+    resolution: {integrity: sha512-9iby1nNlycoDhQu48Gn5nEUP2KSdgo7evEKmcJPJ9ZM7aiVADMz4TwFDfrUbJJS7smj16VAzma0eAk+lsvG3Rw==}
+
   '@turf/helpers@6.5.0':
     resolution: {integrity: sha512-VbI1dV5bLFzohYYdgqwikdMVpe7pJ9X3E+dlr425wa2/sMJqYDhTO++ec38/pcPvPE6oD9WEEeU3Xu3gza+VPw==}
+
+  '@turf/helpers@7.5.1':
+    resolution: {integrity: sha512-tPEbYTnpOqiu+jjjawSX5h36E4GDtXh+Ip2e/OeAf9PDnBt058nB2f2jl5hjEqNSQPU/GmL4asFXWZOx2FD9AA==}
 
   '@turf/intersect@6.5.0':
     resolution: {integrity: sha512-2legGJeKrfFkzntcd4GouPugoqPUjexPZnOvfez+3SfIMrHvulw8qV8u7pfVyn2Yqs53yoVCEjS5sEpvQ5YRQg==}
 
   '@turf/invariant@6.5.0':
     resolution: {integrity: sha512-Wv8PRNCtPD31UVbdJE/KVAWKe7l6US+lJItRR/HOEW3eh+U/JwRCSUl/KZ7bmjM/C+zLNoreM2TU6OoLACs4eg==}
+
+  '@turf/invariant@7.5.1':
+    resolution: {integrity: sha512-hN4biSEKqBKLWBY8SvhfXRlP6SK5U8mqpP6L5OxyOaPKcVQPVBduguZTOCW+3w4XHtE3XZDNJJ6rNEEsz7ox+Q==}
 
   '@turf/line-intersect@6.5.0':
     resolution: {integrity: sha512-CS6R1tZvVQD390G9Ea4pmpM6mJGPWoL82jD46y0q1KSor9s6HupMIo1kY4Ny+AEYQl9jd21V3Scz20eldpbTVA==}
@@ -2623,7 +2638,19 @@ snapshots:
       '@turf/helpers': 6.5.0
       '@turf/invariant': 6.5.0
 
+  '@turf/distance@7.5.1':
+    dependencies:
+      '@turf/helpers': 7.5.1
+      '@turf/invariant': 7.5.1
+      '@types/geojson': 7946.0.16
+      tslib: 2.9.1
+
   '@turf/helpers@6.5.0': {}
+
+  '@turf/helpers@7.5.1':
+    dependencies:
+      '@types/geojson': 7946.0.16
+      tslib: 2.9.1
 
   '@turf/intersect@6.5.0':
     dependencies:
@@ -2634,6 +2661,12 @@ snapshots:
   '@turf/invariant@6.5.0':
     dependencies:
       '@turf/helpers': 6.5.0
+
+  '@turf/invariant@7.5.1':
+    dependencies:
+      '@turf/helpers': 7.5.1
+      '@types/geojson': 7946.0.16
+      tslib: 2.9.1
 
   '@turf/line-intersect@6.5.0':
     dependencies:

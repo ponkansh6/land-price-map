@@ -15,6 +15,8 @@ import {
 } from "../src/lib/land-price/data.ts";
 import { PRICE_BANDS } from "../src/lib/land-price/bands.ts";
 import { publishPair } from "../src/lib/land-price/publish.ts";
+import { extractJrStations } from "../src/lib/land-price/jr-stations.ts";
+import { buildZoneFeatures } from "../src/lib/land-price/jr-zones.ts";
 
 const ROOT = process.cwd();
 const DATA_DIR = path.join(ROOT, ".data");
@@ -23,8 +25,10 @@ const OUT_DIR = path.join(ROOT, "public", "data", "2026");
 
 const L01_URL = "https://nlftp.mlit.go.jp/ksj/gml/data/L01/L01-26/L01-26_GML.zip";
 const N03_URL = "https://nlftp.mlit.go.jp/ksj/gml/data/N03/N03-2026/N03-20260101_GML.zip";
+const N02_URL = "https://nlftp.mlit.go.jp/ksj/gml/data/N02/N02-25/N02-25_GML.zip";
 const L01_ZIP = path.join(DATA_DIR, "L01-26_GML.zip");
 const N03_ZIP = path.join(DATA_DIR, "N03-20260101_GML.zip");
+const N02_ZIP = path.join(DATA_DIR, "N02-25_GML.zip");
 const L01_EXPECTED_SHA256 = "fad8bbe76d25b682ccf761a492ddc2de001e0345569e044481d62ea84233faf8";
 
 const N03_FILES = [
@@ -97,11 +101,14 @@ async function main(): Promise<void> {
 
   await downloadIfMissing(L01_URL, L01_ZIP);
   await downloadIfMissing(N03_URL, N03_ZIP);
+  await downloadIfMissing(N02_URL, N02_ZIP);
 
   const l01Hash = await sha256File(L01_ZIP);
   const n03Hash = await sha256File(N03_ZIP);
+  const n02Hash = await sha256File(N02_ZIP);
   console.log(`[sha256] L01-26_GML.zip: ${l01Hash}`);
   console.log(`[sha256] N03-20260101_GML.zip: ${n03Hash}`);
+  console.log(`[sha256] N02-25_GML.zip: ${n02Hash}`);
   if (l01Hash !== L01_EXPECTED_SHA256) {
     throw new Error(`L01 SHA-256 mismatch. expected=${L01_EXPECTED_SHA256} actual=${l01Hash}`);
   } else {
@@ -113,16 +120,24 @@ async function main(): Promise<void> {
 
   console.log("[extract] N03 shapefile");
   await unzipFlat(N03_ZIP, N03_FILES, EXTRACTED_DIR);
+  console.log("[extract] N02 JR station GeoJSON");
+  await unzipFlat(N02_ZIP, ["N02-25_GML/UTF-8/N02-25_Station.geojson"], EXTRACTED_DIR);
 
   const simplifiedPath = path.join(DATA_DIR, "n03-simplified.geojson");
   const mapshaperBin = path.join(ROOT, "node_modules", ".bin", "mapshaper");
   const mapshaperArgs = [
     path.join(EXTRACTED_DIR, "N03-20260101.shp"),
     "-simplify",
-    "2%",
+    "0.5%",
     "keep-shapes",
     "-filter-fields",
     "N03_001,N03_003,N03_004,N03_005,N03_007",
+    "-dissolve",
+    "N03_007",
+    "copy-fields=N03_001,N03_003,N03_004,N03_005",
+    "-clean",
+    "only-arcs",
+    "snap-interval=0.0001",
     "-o",
     "format=geojson",
     "precision=0.0001",
@@ -145,7 +160,46 @@ async function main(): Promise<void> {
   const n03Raw = JSON.parse(await readFile(simplifiedPath, "utf8")) as unknown;
   const { areas, unmatchedCodes } = joinAreas(n03Raw, summaries);
   validateGeneratedData([...summaries.keys()], unmatchedCodes);
+  const stationInput = JSON.parse(
+    await readFile(path.join(EXTRACTED_DIR, "N02-25_Station.geojson"), "utf8"),
+  ) as unknown;
+  const stations = extractJrStations(stationInput);
+  const zones = buildZoneFeatures(
+    areas.features.filter((area) => area.properties.code),
+    points,
+    stations,
+  );
+  const expectedCounts = new Map<string, number>();
+  for (const point of points)
+    expectedCounts.set(point.code, (expectedCounts.get(point.code) ?? 0) + 1);
+  const actualCounts = new Map<string, number>();
+  const areaKeys = new Set<string>();
+  for (const area of zones.areas) {
+    const p = area.properties;
+    const key = `${p.code}:${p.zone}:${p.stationId ?? ""}`;
+    if (areaKeys.has(key)) throw new Error(`区域キーが重複しています: ${key}`);
+    areaKeys.add(key);
+    actualCounts.set(p.code, (actualCounts.get(p.code) ?? 0) + p.count);
+  }
+  for (const [code, count] of expectedCounts) {
+    if (actualCounts.get(code) !== count) {
+      throw new Error(
+        `圏内外の地点数が一致しません: ${code} expected=${count} actual=${actualCounts.get(code) ?? 0}`,
+      );
+    }
+  }
+  for (const point of points) {
+    const station = zones.assignments.get(point.id);
+    const key = `${point.code}:${station ? "inside" : "outside"}:${station?.stationId ?? ""}`;
+    if (!areaKeys.has(key)) throw new Error(`地点の所属面がありません: ${point.id} (${key})`);
+  }
   const pointsGeoJson = buildPointsGeoJson(points);
+  pointsGeoJson.features.forEach((feature, index) => {
+    const station = zones.assignments.get(points[index].id);
+    feature.properties.zone = station ? "inside" : "outside";
+    feature.properties.stationId = station?.stationId ?? null;
+    feature.properties.stationName = station?.stationName ?? null;
+  });
 
   // stats
   const prices = points.map((p) => p.price).sort((a, b) => a - b);
@@ -193,7 +247,11 @@ async function main(): Promise<void> {
 
   console.log("");
   console.log("[write] public/data/2026");
-  const areasJson = JSON.stringify(areas);
+  const areasJson = JSON.stringify({
+    type: "FeatureCollection",
+    features: zones.areas,
+    municipalOutlines: { type: "FeatureCollection", features: zones.outlines },
+  });
   const pointsJson = JSON.stringify(pointsGeoJson);
   const areasSize = jsonSize(areasJson);
   const pointsSize = jsonSize(pointsJson);
@@ -201,6 +259,10 @@ async function main(): Promise<void> {
   console.log("=== Output sizes ===");
   logSize("areas.geojson", areasSize);
   logSize("points.geojson", pointsSize);
+  console.log(`  JR station groups: ${stations.length.toLocaleString("en-US")}`);
+  console.log(
+    `  inside/outside points: ${points.filter((p) => zones.assignments.get(p.id)).length.toLocaleString("en-US")} / ${points.filter((p) => !zones.assignments.get(p.id)).length.toLocaleString("en-US")}`,
+  );
   console.log("done.");
 }
 

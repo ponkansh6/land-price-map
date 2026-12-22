@@ -415,6 +415,40 @@ select {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+
+.zone-comparison {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  max-height: 34vh;
+  overflow: auto;
+}
+.zone-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--paper);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.zone-row span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.zone-row:hover,
+.zone-row.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
 .detail-actions {
   margin-top: 18px;
 }

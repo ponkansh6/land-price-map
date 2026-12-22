@@ -11,8 +11,13 @@ export type LandPoint = {
 export type AreaProperties = {
   code: string;
   name: string;
+  zone?: "inside" | "outside";
+  stationId?: string | null;
+  stationName?: string | null;
   median: number | null;
   count: number;
+  totalMedian?: number | null;
+  totalCount?: number;
 };
 
 export type PointProperties = {
@@ -20,6 +25,9 @@ export type PointProperties = {
   code: string;
   address: string;
   price: number;
+  zone?: "inside" | "outside";
+  stationId?: string | null;
+  stationName?: string | null;
 };
 
 export function validateGeneratedData(codes: string[], unmatchedCodes: string[]): void {

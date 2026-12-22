@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Feature, FeatureCollection, Point, Polygon, MultiPolygon } from "geojson";
+import type {
+  Feature,
+  FeatureCollection,
+  Point,
+  Polygon,
+  MultiPolygon,
+  MultiLineString,
+} from "geojson";
 import { formatPrice } from "@/lib/land-price/bands";
 import { MapLegend } from "./map-legend";
 import { buildMapStyle, INITIAL_BOUNDS } from "./map-layers";
@@ -12,8 +19,13 @@ let workerUrlSet = false;
 type AreaFeature = Feature<Polygon | MultiPolygon, AreaProperties>;
 type PointFeature = Feature<Point, PointProperties>;
 type AreasCollection = FeatureCollection<Polygon | MultiPolygon, AreaProperties>;
+type OutlineFeature = Feature<MultiLineString, { code: string; name: string }>;
+type OutlinesCollection = FeatureCollection<MultiLineString, { code: string; name: string }>;
 type PointsCollection = FeatureCollection<Point, PointProperties>;
-type Selection = { kind: "area"; code: string } | { kind: "point"; id: string } | null;
+type Selection =
+  | { kind: "area"; code: string; zone: "all" | "inside" | "outside"; stationId: string | null }
+  | { kind: "point"; id: string }
+  | null;
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -45,24 +57,27 @@ function cityName(name: string, pref: string): string {
   return name.startsWith(pref) ? name.slice(pref.length) || name : name;
 }
 
-function compareAreas(a: AreaFeature, b: AreaFeature): number {
-  return (
-    a.properties.name.localeCompare(b.properties.name, "ja") ||
-    a.properties.code.localeCompare(b.properties.code)
-  );
-}
-
 function pointFeatureForSelection(
   selection: Selection,
   points: PointFeature[],
   areas: AreaFeature[],
+  outlines: OutlineFeature[],
 ): FeatureCollection {
   if (!selection) return EMPTY_POINTS;
   if (selection.kind === "point") {
     const f = points.find((p) => p.properties.id === selection.id);
     return f ? { type: "FeatureCollection", features: [f] } : EMPTY_POINTS;
   }
-  const a = areas.find((p) => p.properties.code === selection.code);
+  if (selection.zone === "all") {
+    const outline = outlines.find((candidate) => candidate.properties.code === selection.code);
+    return outline ? { type: "FeatureCollection", features: [outline] } : EMPTY_POINTS;
+  }
+  const a = areas.find(
+    (p) =>
+      p.properties.code === selection.code &&
+      (selection.zone === "all" ||
+        (p.properties.zone === selection.zone && p.properties.stationId === selection.stationId)),
+  );
   return a ? { type: "FeatureCollection", features: [a] } : EMPTY_POINTS;
 }
 
@@ -83,6 +98,7 @@ export function LandPriceMap() {
   const mapRef = useRef<MapInstance | null>(null);
   const maplibreRef = useRef<MaplibreModule | null>(null);
   const areasRef = useRef<AreaFeature[]>([]);
+  const outlinesRef = useRef<OutlineFeature[]>([]);
   const pointsRef = useRef<PointFeature[]>([]);
   const pointsLoadedRef = useRef(false);
   const pointsLoadingRef = useRef(false);
@@ -92,6 +108,7 @@ export function LandPriceMap() {
   const reducedMotionRef = useRef(false);
 
   const [areas, setAreas] = useState<AreaFeature[]>([]);
+  const [outlines, setOutlines] = useState<OutlineFeature[]>([]);
   const [points, setPoints] = useState<PointFeature[]>([]);
   const [pointsLoaded, setPointsLoaded] = useState(false);
   const [areasState, setAreasState] = useState<LoadState>("loading");
@@ -127,9 +144,23 @@ export function LandPriceMap() {
     selectionRef.current = selection;
   }, [selection]);
 
-  const selectedArea = useMemo(() => {
+  const selectedArea = useMemo<AreaFeature | null>(() => {
     if (!selection || selection.kind !== "area") return null;
-    return areas.find((a) => a.properties.code === selection.code) ?? null;
+    const match = areas.find(
+      (a) =>
+        a.properties.code === selection.code &&
+        (selection.zone === "all" ||
+          (a.properties.zone === selection.zone && a.properties.stationId === selection.stationId)),
+    );
+    if (!match || selection.zone !== "all") return match ?? null;
+    return {
+      ...match,
+      properties: {
+        ...match.properties,
+        median: match.properties.totalMedian ?? null,
+        count: match.properties.totalCount ?? 0,
+      },
+    };
   }, [selection, areas]);
 
   const selectedPoint = useMemo(() => {
@@ -140,12 +171,24 @@ export function LandPriceMap() {
   const selectedAreaPoints = useMemo(() => {
     if (!selectedArea) return [];
     return points
-      .filter((p) => p.properties.code === selectedArea.properties.code)
+      .filter(
+        (p) =>
+          p.properties.code === selectedArea.properties.code &&
+          ((selection?.kind === "area" && selection.zone === "all") ||
+            (p.properties.zone === selectedArea.properties.zone &&
+              p.properties.stationId === selectedArea.properties.stationId)),
+      )
       .sort(
         (a, b) =>
           b.properties.price - a.properties.price || a.properties.id.localeCompare(b.properties.id),
       );
-  }, [points, selectedArea]);
+  }, [points, selectedArea, selection]);
+
+  const selectedAreaZones = useMemo(
+    () =>
+      selectedArea ? areas.filter((a) => a.properties.code === selectedArea.properties.code) : [],
+    [areas, selectedArea],
+  );
 
   const prefOptions = useMemo(() => {
     const prefCodeByName = new Map<string, string>();
@@ -168,7 +211,28 @@ export function LandPriceMap() {
     const list = effectivePrefFilter
       ? areas.filter((a) => prefName(a.properties.name) === effectivePrefFilter)
       : areas;
-    return [...list].sort(compareAreas);
+    return [
+      ...new Map(
+        list.map((a) => [
+          a.properties.code,
+          {
+            ...a,
+            properties: {
+              ...a.properties,
+              median: a.properties.totalMedian ?? null,
+              count: a.properties.totalCount ?? 0,
+              zone: "inside" as const,
+              stationId: null,
+              stationName: null,
+            },
+          },
+        ]),
+      ).values(),
+    ].sort(
+      (a, b) =>
+        a.properties.name.localeCompare(b.properties.name, "ja") ||
+        a.properties.code.localeCompare(b.properties.code),
+    );
   }, [areas, effectivePrefFilter]);
 
   const updateSelectionSource = useCallback(() => {
@@ -177,7 +241,12 @@ export function LandPriceMap() {
     const src = map.getSource("selection") as { setData?: (d: unknown) => void } | undefined;
     if (!src?.setData) return;
     src.setData(
-      pointFeatureForSelection(selectionRef.current, pointsRef.current, areasRef.current),
+      pointFeatureForSelection(
+        selectionRef.current,
+        pointsRef.current,
+        areasRef.current,
+        outlinesRef.current,
+      ),
     );
   }, []);
 
@@ -214,11 +283,22 @@ export function LandPriceMap() {
       if (!res.ok) throw new Error(`行政区域データの取得に失敗しました (${res.status})`);
       const json: unknown = await res.json();
       if (!isAreasCollection(json)) throw new Error("行政区域データの形式が不正です");
+      const outlineData = (json as AreasCollection & { municipalOutlines?: OutlinesCollection })
+        .municipalOutlines;
+      if (
+        !outlineData ||
+        outlineData.type !== "FeatureCollection" ||
+        !Array.isArray(outlineData.features)
+      )
+        throw new Error("行政区域境界データの形式が不正です");
+      const validOutlines = outlineData.features as OutlineFeature[];
       const features = (json.features as AreaFeature[]).filter(
         (f) => f && f.type === "Feature" && f.properties && typeof f.properties.code === "string",
       );
       if (!signal?.aborted) {
         setAreas(features);
+        outlinesRef.current = validOutlines;
+        setOutlines(validOutlines);
         setAreasState("ready");
         setAreasError(null);
       }
@@ -332,6 +412,10 @@ export function LandPriceMap() {
           if (areasRef.current.length > 0) {
             const src = map.getSource("areas") as { setData?: (d: unknown) => void } | undefined;
             src?.setData?.({ type: "FeatureCollection", features: areasRef.current });
+            const outlineSource = map.getSource("outlines") as
+              | { setData?: (d: unknown) => void }
+              | undefined;
+            outlineSource?.setData?.({ type: "FeatureCollection", features: outlinesRef.current });
           }
           if (pointsRef.current.length > 0) {
             const src = map.getSource("points") as { setData?: (d: unknown) => void } | undefined;
@@ -372,11 +456,20 @@ export function LandPriceMap() {
               return;
             }
           }
-          const code = (e.features?.[0]?.properties as { code?: string } | undefined)?.code;
-          if (code) setSelection({ kind: "area", code });
+          const props = e.features?.[0]?.properties as
+            | { code?: string; zone?: "inside" | "outside"; stationId?: string | null }
+            | undefined;
+          if (props?.code)
+            setSelection({
+              kind: "area",
+              code: props.code,
+              zone: props.zone ?? "all",
+              stationId: props.stationId ?? null,
+            });
         };
 
         map.on("click", "areas-fill", onAreaClick);
+        map.on("click", "areas-fill-inside", onAreaClick);
         map.on("click", "areas-outline", onAreaClick);
 
         map.on("click", "points-circle", (e: { features?: Array<{ properties?: unknown }> }) => {
@@ -414,6 +507,7 @@ export function LandPriceMap() {
           }
           const layers = [
             "areas-fill",
+            "areas-fill-inside",
             "areas-outline",
             ...(pointsLoadedRef.current ? ["points-circle"] : []),
           ];
@@ -427,7 +521,7 @@ export function LandPriceMap() {
           if (hits.length === 0) setSelection(null);
         });
 
-        for (const layer of ["areas-fill", "areas-outline", "points-circle"]) {
+        for (const layer of ["areas-fill", "areas-fill-inside", "areas-outline", "points-circle"]) {
           map.on("mouseenter", layer, () => {
             map.getCanvas().style.cursor = "pointer";
           });
@@ -475,6 +569,13 @@ export function LandPriceMap() {
     updateSelectionSource();
   }, [areas, mapReady, updateSelectionSource]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const source = map.getSource("outlines") as { setData?: (d: unknown) => void } | undefined;
+    source?.setData?.({ type: "FeatureCollection", features: outlines });
+  }, [outlines, mapReady]);
+
   // Push points into map when they arrive
   useEffect(() => {
     const map = mapRef.current;
@@ -488,10 +589,17 @@ export function LandPriceMap() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    map.setLayoutProperty(
+    map.setLayoutProperty("areas-fill", "visibility", "visible");
+    map.setPaintProperty(
       "areas-fill",
-      "visibility",
-      showPoints(zoom, pointsState, pointsLoaded) ? "none" : "visible",
+      "fill-opacity",
+      showPoints(zoom, pointsState, pointsLoaded) ? 0.24 : 0.72,
+    );
+    map.setLayoutProperty("areas-fill-inside", "visibility", "visible");
+    map.setPaintProperty(
+      "areas-fill-inside",
+      "fill-opacity",
+      showPoints(zoom, pointsState, pointsLoaded) ? 0.24 : 0.72,
     );
   }, [zoom, pointsState, pointsLoaded, mapReady]);
 
@@ -533,7 +641,7 @@ export function LandPriceMap() {
   }, []);
 
   const selectArea = useCallback((code: string) => {
-    setSelection({ kind: "area", code });
+    setSelection({ kind: "area", code, zone: "all", stationId: null });
   }, []);
 
   const selectPoint = useCallback(
@@ -552,7 +660,7 @@ export function LandPriceMap() {
 
   const focusArea = useCallback(
     async (code: string) => {
-      setSelection({ kind: "area", code });
+      setSelection({ kind: "area", code, zone: "all", stationId: null });
       setPanelOpen(false);
       const area = areasRef.current.find((a) => a.properties.code === code);
       // ensure points loaded for later (detail is shown immediately)
@@ -565,11 +673,16 @@ export function LandPriceMap() {
         const ml = maplibreRef.current;
         if (!ml) return;
         const bounds = new ml.LngLatBounds();
-        const geom = area.geometry;
-        const rings: number[][][] =
-          geom.type === "Polygon" ? geom.coordinates : geom.coordinates.flat();
-        for (const ring of rings) {
-          for (const coord of ring) bounds.extend(coord as [number, number]);
+        const cityAreas = areasRef.current.filter(
+          (candidate) => candidate.properties.code === code,
+        );
+        for (const cityArea of cityAreas) {
+          const geom = cityArea.geometry;
+          const rings: number[][][] =
+            geom.type === "Polygon" ? geom.coordinates : geom.coordinates.flat();
+          for (const ring of rings) {
+            for (const coord of ring) bounds.extend(coord as [number, number]);
+          }
         }
         if (!bounds.isEmpty()) {
           const duration = reducedMotionRef.current ? 0 : 800;
@@ -591,9 +704,18 @@ export function LandPriceMap() {
         if (loaded) pts = loaded;
       }
       if (action !== actionRef.current) return;
-      const areaPoints = pts.filter((p) => p.properties.code === area.properties.code);
+      const areaPoints = pts.filter(
+        (p) =>
+          p.properties.code === area.properties.code &&
+          ((selectionRef.current?.kind === "area" && selectionRef.current.zone === "all") ||
+            (p.properties.zone === area.properties.zone &&
+              p.properties.stationId === area.properties.stationId)),
+      );
       if (areaPoints.length === 0) return;
-      const targetMedian = area.properties.median;
+      const targetMedian =
+        selectionRef.current?.kind === "area" && selectionRef.current.zone === "all"
+          ? (area.properties.totalMedian ?? null)
+          : area.properties.median;
       let target = areaPoints[0];
       if (targetMedian != null) {
         target = areaPoints.reduce((best, p) => {
@@ -635,7 +757,11 @@ export function LandPriceMap() {
     const changed =
       !prev ||
       prev.kind !== selection.kind ||
-      (prev.kind === "area" && selection.kind === "area" && prev.code !== selection.code) ||
+      (prev.kind === "area" &&
+        selection.kind === "area" &&
+        (prev.code !== selection.code ||
+          prev.zone !== selection.zone ||
+          prev.stationId !== selection.stationId)) ||
       (prev.kind === "point" && selection.kind === "point" && prev.id !== selection.id);
     if (!changed) return;
     // delay slightly to let panel render
@@ -644,7 +770,7 @@ export function LandPriceMap() {
   }, [selection]);
 
   const showPointLayer = showPoints(zoom, pointsState, pointsLoaded);
-  const legendTitle = showPointLayer ? "公示地点の価格" : "市区町村の中央値";
+  const legendTitle = showPointLayer ? "公示地点の価格" : "JR駅15分圏別中央値";
 
   return (
     <div className="map-shell">
@@ -664,7 +790,7 @@ export function LandPriceMap() {
             地域一覧
           </button>
           <span className="zoom-hint" aria-live="polite">
-            {showPointLayer ? "地点表示（ズーム10以上）" : "市区町村の中央値表示"}
+            {showPointLayer ? "地点表示（背景色は駅圏別中央値）" : "JR駅15分圏別の中央値表示"}
           </span>
         </div>
         <div className="map-toolbar-right">
@@ -682,7 +808,7 @@ export function LandPriceMap() {
               ref={containerRef}
               className="map-canvas"
               role="application"
-              aria-label="地価マップ。市区町村の中央値と公示地点を表示します。"
+              aria-label="地価マップ。JR駅から徒歩15分相当の範囲別中央値と公示地点を表示します。"
               tabIndex={0}
             />
             {mapError && (
@@ -748,6 +874,80 @@ export function LandPriceMap() {
                       <dd>{selectedArea.properties.count} 件</dd>
                     </div>
                   </dl>
+                  <div className="zone-comparison" aria-label="駅別・圏外の比較">
+                    <button
+                      type="button"
+                      className={`zone-row ${selection?.kind === "area" && selection.zone === "all" ? "is-selected" : ""}`}
+                      aria-pressed={selection?.kind === "area" && selection.zone === "all"}
+                      onClick={() => selectArea(selectedArea.properties.code)}
+                    >
+                      <span>市区町村全体</span>
+                      <span>
+                        {formatPrice(selectedArea.properties.totalMedian ?? null)} ・{" "}
+                        {selectedArea.properties.totalCount ?? 0}地点
+                      </span>
+                    </button>
+                    {selectedAreaZones
+                      .filter((a) => a.properties.zone === "inside")
+                      .sort(
+                        (a, b) =>
+                          (a.properties.stationName ?? "").localeCompare(
+                            b.properties.stationName ?? "",
+                            "ja",
+                          ) ||
+                          (a.properties.stationId ?? "").localeCompare(
+                            b.properties.stationId ?? "",
+                          ),
+                      )
+                      .map((a) => (
+                        <button
+                          key={`${a.properties.code}:${a.properties.stationId}`}
+                          type="button"
+                          className={`zone-row ${selection?.kind === "area" && selection.zone === "inside" && selection.stationId === a.properties.stationId ? "is-selected" : ""}`}
+                          aria-pressed={
+                            selection?.kind === "area" &&
+                            selection.zone === "inside" &&
+                            selection.stationId === a.properties.stationId
+                          }
+                          onClick={() =>
+                            setSelection({
+                              kind: "area",
+                              code: a.properties.code,
+                              zone: "inside",
+                              stationId: a.properties.stationId ?? null,
+                            })
+                          }
+                        >
+                          <span>{a.properties.stationName}駅・1.2km圏</span>
+                          <span>
+                            {formatPrice(a.properties.median)} ・ {a.properties.count}地点
+                          </span>
+                        </button>
+                      ))}
+                    {selectedAreaZones
+                      .filter((a) => a.properties.zone === "outside")
+                      .map((a) => (
+                        <button
+                          key={`${a.properties.code}:outside`}
+                          type="button"
+                          className={`zone-row ${selection?.kind === "area" && selection.zone === "outside" ? "is-selected" : ""}`}
+                          aria-pressed={selection?.kind === "area" && selection.zone === "outside"}
+                          onClick={() =>
+                            setSelection({
+                              kind: "area",
+                              code: a.properties.code,
+                              zone: "outside",
+                              stationId: null,
+                            })
+                          }
+                        >
+                          <span>JR駅1.2km圏外</span>
+                          <span>
+                            {formatPrice(a.properties.median)} ・ {a.properties.count}地点
+                          </span>
+                        </button>
+                      ))}
+                  </div>
                   {selectedArea.properties.count > 0 ? (
                     <div className="detail-actions">
                       <button
@@ -794,6 +994,11 @@ export function LandPriceMap() {
                     </div>
                   </dl>
                   <p className="detail-muted">2026年 地価公示・住宅地</p>
+                  <p className="detail-muted">
+                    {selectedPoint.properties.zone === "inside"
+                      ? `${selectedPoint.properties.stationName}駅から直線1.2km以内`
+                      : "JR駅から直線1.2km圏外"}
+                  </p>
                   {(() => {
                     const area = areas.find(
                       (a) => a.properties.code === selectedPoint.properties.code,
@@ -803,7 +1008,14 @@ export function LandPriceMap() {
                       <button
                         type="button"
                         className="btn-link"
-                        onClick={() => selectArea(area.properties.code)}
+                        onClick={() =>
+                          setSelection({
+                            kind: "area",
+                            code: area.properties.code,
+                            zone: selectedPoint.properties.zone ?? "all",
+                            stationId: selectedPoint.properties.stationId ?? null,
+                          })
+                        }
                       >
                         {area.properties.name || area.properties.code} の中央値を見る
                       </button>
