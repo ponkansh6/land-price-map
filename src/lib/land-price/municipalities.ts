@@ -61,29 +61,48 @@ function intersects(a: BBox, b: BBox): boolean {
 
 export function cutMunicipalities(
   municipalities: Municipality[],
-  stationFeatures: { stationId: string; geometry: Polygon }[],
-): Municipality[] {
-  const stations = stationFeatures.map((s) => ({ ...s, bbox: bboxOf(s.geometry) }));
-  return municipalities.map((muni) => {
+  cutters: { areaId: string; geometry: Polygon | MultiPolygon }[],
+  canOmit: ReadonlySet<string> = new Set(),
+): { kept: Municipality[]; omitted: string[] } {
+  const shapes = cutters.map((c) => ({ ...c, bbox: bboxOf(c.geometry) }));
+  const kept: Municipality[] = [];
+  const omitted: string[] = [];
+  for (const muni of municipalities) {
     const bbox = bboxOf(muni.geometry);
-    const candidates = stations.filter((s) => intersects(bbox, s.bbox));
-    if (candidates.length === 0) return muni;
+    const candidates = shapes.filter((c) => intersects(bbox, c.bbox));
+    if (candidates.length === 0) {
+      kept.push(muni);
+      continue;
+    }
     let result: MultiPolygon["coordinates"];
     try {
-      result = polygonClipping.difference(
-        muni.geometry.coordinates as never,
-        ...candidates.map((s) => s.geometry.coordinates as never),
+      // Sequential differences: one multi-cutter call hits sweep-line
+      // failures on the many-vertex wide-zone shapes.
+      result = (
+        muni.geometry.type === "Polygon" ? [muni.geometry.coordinates] : muni.geometry.coordinates
       ) as MultiPolygon["coordinates"];
+      for (const c of candidates) {
+        if (result.length === 0) break;
+        result = polygonClipping.difference(
+          result as never,
+          c.geometry.coordinates as never,
+        ) as MultiPolygon["coordinates"];
+      }
     } catch (error) {
       throw new Error(
-        `駅圏の切り抜きに失敗しました: ${muni.code} 候補駅=${candidates.map((s) => s.stationId).join(",")} ${error instanceof Error ? error.message : String(error)}`,
+        `駅圏の切り抜きに失敗しました: ${muni.code} 候補=${candidates.map((c) => c.areaId).join(",")} ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     if (!result || result.length === 0) {
+      if (canOmit.has(muni.code)) {
+        omitted.push(muni.code);
+        continue;
+      }
       throw new Error(
-        `駅圏の切り抜きで市区町村面が消失しました: ${muni.code} 候補駅=${candidates.map((s) => s.stationId).join(",")}`,
+        `駅圏の切り抜きで市区町村面が消失しました: ${muni.code} 候補=${candidates.map((c) => c.areaId).join(",")}`,
       );
     }
-    return { ...muni, geometry: { type: "MultiPolygon", coordinates: result } };
-  });
+    kept.push({ ...muni, geometry: { type: "MultiPolygon", coordinates: result } });
+  }
+  return { kept, omitted };
 }

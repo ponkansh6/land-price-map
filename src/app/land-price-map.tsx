@@ -145,7 +145,7 @@ export function LandPriceMap() {
     const ofKind = areas.filter((a) => a.properties.kind === listKind);
     const list = q
       ? ofKind.filter((a) =>
-          (a.properties.kind === "station" ? a.properties.stationName : a.properties.name)
+          (a.properties.kind === "outside" ? a.properties.name : a.properties.stationName)
             .toLocaleLowerCase("ja")
             .includes(q),
         )
@@ -158,6 +158,24 @@ export function LandPriceMap() {
       return 0;
     });
   }, [areas, query, listKind]);
+
+  const wideByStation = useMemo(() => {
+    const map = new Map<string, AreaFeature>();
+    for (const a of areas) if (a.properties.kind === "wide") map.set(a.properties.stationId, a);
+    return map;
+  }, [areas]);
+  const selectedWide =
+    selectedArea && selectedArea.properties.kind !== "outside"
+      ? (wideByStation.get(selectedArea.properties.stationId) ?? null)
+      : null;
+  const selectedInner =
+    selectedArea?.properties.kind === "wide"
+      ? (areas.find(
+          (a) =>
+            a.properties.kind === "station" &&
+            a.properties.stationId === (selectedArea.properties as { stationId: string }).stationId,
+        ) ?? null)
+      : null;
 
   const updateSelectionSource = useCallback(() => {
     const map = mapRef.current;
@@ -301,11 +319,12 @@ export function LandPriceMap() {
           if (cancelled) return;
           // Query the actual pixel. A padded box lets a nearby station steal an outside click.
           const hits = map.queryRenderedFeatures([e.point.x, e.point.y], {
-            layers: ["points-circle", "station-fill", "outside-fill"],
+            layers: ["points-circle", "station-fill", "wide-fill", "outside-fill"],
           });
           const hit =
             hits.find((h) => h.layer.id === "points-circle") ??
             hits.find((h) => h.layer.id === "station-fill") ??
+            hits.find((h) => h.layer.id === "wide-fill") ??
             hits.find((h) => h.layer.id === "outside-fill");
           const props = hit?.properties;
           if (hit && props?.areaId) {
@@ -314,13 +333,13 @@ export function LandPriceMap() {
               pointId: hit.layer.id === "points-circle" ? props.id : null,
             });
             setPanelOpen(compactLayout());
-            setListKind(props.kind);
+            setListKind(props.kind === "outside" ? "outside" : "station");
             setQuery("");
             return;
           }
           setSelection(null);
         });
-        for (const layer of ["station-fill", "outside-fill", "points-circle"]) {
+        for (const layer of ["station-fill", "wide-fill", "outside-fill", "points-circle"]) {
           map.on("mouseenter", layer, () => {
             map.getCanvas().style.cursor = "pointer";
           });
@@ -418,7 +437,7 @@ export function LandPriceMap() {
     setPanelOpen(compactLayout());
     const area = areasRef.current.find((a) => a.properties.areaId === areaId);
     if (!area) return;
-    setListKind(area.properties.kind);
+    setListKind(area.properties.kind === "outside" ? "outside" : "station");
     const map = mapRef.current;
     if (!map) return;
     const ml = maplibreRef.current;
@@ -479,7 +498,7 @@ export function LandPriceMap() {
   const showPointLayer = showPoints(zoom, pointsState, pointsLoaded);
   const legendTitle = showPointLayer
     ? "公示・基準地の地点価格"
-    : "駅圏・駅圏外の住宅地中央値（一部は土地取引を含む参考値）";
+    : "駅圏・広域駅圏・駅圏外の住宅地中央値（一部は土地取引を含む参考値）";
 
   return (
     <div className="map-shell">
@@ -499,7 +518,7 @@ export function LandPriceMap() {
             駅・市区町村
           </button>
           <p className="map-toolbar-note">
-            JR上位800駅の徒歩15分圏と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと詳細を確認できます。
+            JR上位800駅の徒歩15分圏、一部駅の広域駅圏（45分以内）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと詳細を確認できます。
           </p>
         </div>
       </div>
@@ -562,9 +581,11 @@ export function LandPriceMap() {
         >
           <div className="detail-header">
             <p className="detail-eyebrow">
-              {(selectedArea?.properties.kind ?? listKind) === "station"
-                ? "駅"
-                : "市区町村（駅圏外）"}
+              {selectedArea?.properties.kind === "wide"
+                ? "駅（広域駅圏）"
+                : (selectedArea?.properties.kind ?? listKind) === "outside"
+                  ? "市区町村（駅圏外）"
+                  : "駅"}
             </p>
             <div className="detail-header-actions">
               {panelOpen && (
@@ -585,7 +606,7 @@ export function LandPriceMap() {
               <div className="detail-card">
                 <div className="detail-card-head">
                   <div>
-                    {selectedArea.properties.kind === "station" ? (
+                    {selectedArea.properties.kind !== "outside" ? (
                       <>
                         <p className="detail-area-kicker">
                           {selectedArea.properties.rank}位 ・{" "}
@@ -594,6 +615,7 @@ export function LandPriceMap() {
                         </p>
                         <h2 className="detail-area-name">
                           {selectedArea.properties.stationName}駅
+                          {selectedArea.properties.kind === "wide" ? "（広域駅圏）" : ""}
                         </h2>
                       </>
                     ) : (
@@ -612,6 +634,40 @@ export function LandPriceMap() {
                     選択解除
                   </button>
                 </div>
+                {selectedArea.properties.kind !== "outside" && (selectedWide || selectedInner) && (
+                  <div className="band-switch" role="group" aria-label="距離帯の切替">
+                    <button
+                      type="button"
+                      className={`btn btn-secondary ${selectedArea.properties.kind === "station" ? "is-active" : ""}`}
+                      aria-pressed={selectedArea.properties.kind === "station"}
+                      aria-label={`${selectedArea.properties.stationName}駅 15分以内`}
+                      onClick={() =>
+                        focusArea(
+                          selectedArea.properties.kind === "station"
+                            ? selectedArea.properties.areaId
+                            : selectedInner!.properties.areaId,
+                        )
+                      }
+                    >
+                      15分以内
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-secondary ${selectedArea.properties.kind === "wide" ? "is-active" : ""}`}
+                      aria-pressed={selectedArea.properties.kind === "wide"}
+                      aria-label={`${selectedArea.properties.stationName}駅 15分超〜45分`}
+                      onClick={() =>
+                        focusArea(
+                          selectedArea.properties.kind === "wide"
+                            ? selectedArea.properties.areaId
+                            : selectedWide!.properties.areaId,
+                        )
+                      }
+                    >
+                      15分超〜45分
+                    </button>
+                  </div>
+                )}
                 <dl className="detail-stats">
                   <div className="detail-stat">
                     <dt>
@@ -619,13 +675,17 @@ export function LandPriceMap() {
                         ? "参考中央値"
                         : selectedArea.properties.kind === "outside"
                           ? "駅圏外の住宅地中央値"
-                          : "住宅地中央値"}
+                          : selectedArea.properties.kind === "wide"
+                            ? "広域駅圏の住宅地中央値"
+                            : "住宅地中央値"}
                     </dt>
                     <dd>
                       {selectedArea.properties.displayMedian === null
                         ? selectedArea.properties.kind === "outside"
                           ? "駅圏外の住宅地データなし"
-                          : "住宅地データなし"
+                          : selectedArea.properties.kind === "wide"
+                            ? "広域駅圏の住宅地データなし"
+                            : "住宅地データなし"
                         : formatYen(selectedArea.properties.displayMedian)}
                     </dd>
                   </div>
@@ -664,7 +724,9 @@ export function LandPriceMap() {
                   <p className="detail-note">
                     {selectedArea.properties.kind === "outside"
                       ? "この市区町村の駅圏外には、2026年の住宅地データはありません。"
-                      : "この駅の徒歩15分相当圏内に、2026年の住宅地データはありません。"}
+                      : selectedArea.properties.kind === "wide"
+                        ? "この駅の広域駅圏（徒歩15分超〜45分相当）には、2026年の住宅地データはありません。"
+                        : "この駅の徒歩15分相当圏内に、2026年の住宅地データはありません。"}
                   </p>
                 )}
 
@@ -804,38 +866,59 @@ export function LandPriceMap() {
               )}
               <ul className="area-list">
                 {filteredAreas.map((a) => {
-                  const active = selection?.areaId === a.properties.areaId;
-                  return (
-                    <li key={a.properties.areaId}>
+                  const wide =
+                    a.properties.kind === "station"
+                      ? wideByStation.get(a.properties.stationId)
+                      : undefined;
+                  const bandButton = (area: AreaFeature, label: string | null) => {
+                    const active = selection?.areaId === area.properties.areaId;
+                    const name =
+                      area.properties.kind === "outside"
+                        ? area.properties.name
+                        : `${area.properties.stationName}駅 ${area.properties.kind === "wide" ? "15分超〜45分" : "15分以内"}`;
+                    return (
                       <button
                         type="button"
-                        className={`area-item ${active ? "is-active" : ""}`}
+                        className={`area-band-btn ${active ? "is-active" : ""}`}
                         aria-pressed={active}
-                        onClick={() => focusArea(a.properties.areaId)}
+                        aria-label={name}
+                        onClick={() => focusArea(area.properties.areaId)}
                       >
-                        <span className="area-item-name">
-                          {a.properties.kind === "station" ? (
-                            <>
-                              <span className="area-rank">{a.properties.rank}</span>
-                              {a.properties.stationName}
-                            </>
-                          ) : (
-                            a.properties.name
-                          )}
+                        {label && <span className="area-band-label">{label}</span>}
+                        <span className="area-item-price">
+                          {area.properties.displayMedian === null
+                            ? "データなし"
+                            : formatYen(area.properties.displayMedian)}
                         </span>
-                        <span className="area-item-meta">
-                          <span className="area-item-price">
-                            {a.properties.displayMedian === null
-                              ? "データなし"
-                              : formatYen(a.properties.displayMedian)}
-                          </span>
-                          <span className="area-item-count">
-                            {a.properties.tradeCount > 0
-                              ? `参考・${a.properties.displayCount}件`
-                              : `${a.properties.displayCount}件`}
-                          </span>
+                        <span className="area-item-count">
+                          {area.properties.tradeCount > 0
+                            ? `参考・${area.properties.displayCount}件`
+                            : `${area.properties.displayCount}件`}
                         </span>
                       </button>
+                    );
+                  };
+                  return (
+                    <li
+                      key={a.properties.areaId}
+                      className={`area-item ${selection?.areaId === a.properties.areaId || (wide && selection?.areaId === wide.properties.areaId) ? "is-active" : ""}`}
+                    >
+                      <span className="area-item-name">
+                        {a.properties.kind === "station" ? (
+                          <>
+                            <span className="area-rank">{a.properties.rank}</span>
+                            {a.properties.stationName}
+                          </>
+                        ) : a.properties.kind === "outside" ? (
+                          a.properties.name
+                        ) : (
+                          a.properties.stationName
+                        )}
+                      </span>
+                      <span className="area-bands">
+                        {bandButton(a, wide ? "15分以内" : null)}
+                        {wide && bandButton(wide, "15分超〜45分")}
+                      </span>
                     </li>
                   );
                 })}

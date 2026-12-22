@@ -33,3 +33,29 @@ export function validGeometry(geometry: unknown): geometry is Polygon | MultiPol
     );
   return false;
 }
+
+function pointInRing(point: [number, number], ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (
+      yi > point[1] !== yj > point[1] &&
+      point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi
+    )
+      inside = !inside;
+  }
+  return inside;
+}
+
+/** Holes exclude, separate parts (exclaves) include. Boundary points may fall either way. */
+export function pointInGeometry(
+  point: [number, number],
+  geometry: Polygon | MultiPolygon,
+): boolean {
+  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  return polys.some(
+    (poly) =>
+      pointInRing(point, poly[0]) && !poly.slice(1).some((hole) => pointInRing(point, hole)),
+  );
+}

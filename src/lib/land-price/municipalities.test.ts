@@ -124,10 +124,11 @@ test("駅面を切り抜くと穴になり、境界をまたぐ駅は両自治�
     [139.04, 35.04],
   ];
   const cut = cutMunicipalities(munis, [
-    { stationId: "000001", geometry: { type: "Polygon", coordinates: [stationRing] } },
+    { areaId: "station:000001", geometry: { type: "Polygon", coordinates: [stationRing] } },
   ]);
-  expect(cut).toHaveLength(2);
-  for (const m of cut) {
+  expect(cut.kept).toHaveLength(2);
+  expect(cut.omitted).toEqual([]);
+  for (const m of cut.kept) {
     expect(m.geometry.type).toBe("MultiPolygon");
     if (m.geometry.type === "MultiPolygon") {
       const rings = m.geometry.coordinates.flat();
@@ -137,7 +138,7 @@ test("駅面を切り抜くと穴になり、境界をまたぐ駅は両自治�
   }
   const untouched = cutMunicipalities(munis, [
     {
-      stationId: "000009",
+      areaId: "station:000009",
       geometry: {
         type: "Polygon",
         coordinates: [
@@ -152,7 +153,7 @@ test("駅面を切り抜くと穴になり、境界をまたぐ駅は両自治�
       },
     },
   ]);
-  expect(untouched[0]?.geometry).toEqual(munis[0]?.geometry);
+  expect(untouched.kept[0]?.geometry).toEqual(munis[0]?.geometry);
 });
 
 test("閉じていない行政界リングを拒否する", () => {

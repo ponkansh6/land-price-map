@@ -148,3 +148,73 @@ test("駅座標が完全一致したら両IDを出して失敗する", () => {
   expect(() => buildZones([a, b], [], [])).toThrow(/000001/);
   expect(() => buildZones([a, b], [], [])).toThrow(/000002/);
 });
+
+test("広域: 距離境界と除外駅", () => {
+  expect(classifyDistance(1200, true)).toBe("inside");
+  expect(classifyDistance(1200.01, true)).toBe("wide");
+  expect(classifyDistance(3600, true)).toBe("wide");
+  expect(classifyDistance(3600.01, true)).toBe("outside");
+  expect(classifyDistance(1200.01, false)).toBe("outside");
+  expect(classifyDistance(2000, false)).toBe("outside");
+});
+
+test("広域: 内側優先、除外駅の近傍でも対象駅の広域に入る", () => {
+  const a = ranked("000001", "A駅", [139, 35], 1); // wide-eligible
+  const b = ranked("000002", "B駅", [139, 35 + 3000 / METERS_PER_DEG_LAT], 2); // excluded
+  const munis = [muni("11001", "埼玉市", rect(138.9, 34.9, 139.1, 35.1))];
+  const nearB: [number, number] = [139, 35 + 2000 / METERS_PER_DEG_LAT]; // A 2km, B 1km
+  const between: [number, number] = [139, 35 + 1500 / METERS_PER_DEG_LAT]; // A 1.5km, B 1.5km
+  const result = buildZones(
+    [a, b],
+    munis,
+    [point("L01:p1", "11001", 100000, nearB), point("L01:p2", "11001", 50000, between)],
+    new Set(["000001"]),
+  );
+  const byPoint = new Map(result.points.map((p) => [p.id, p.areaId]));
+  expect(byPoint.get("L01:p1")).toBe("station:000002");
+  expect(byPoint.get("L01:p2")).toBe("wide:000001");
+  expect(result.wideCount).toBe(1);
+  expect(result.areas.some((f) => f.properties.areaId === "wide:000002")).toBe(false);
+});
+
+test("広域: 単独駅の中央値・件数と除外時の対照", () => {
+  const s = ranked("000001", "S駅", [139, 35], 1);
+  const munis = [muni("11001", "A市", rect(138.9, 34.9, 139.1, 35.1))];
+  const at = (m: number): [number, number] => [139, 35 - m / METERS_PER_DEG_LAT];
+  const points = [
+    point("L01:p1", "11001", 900000, at(500)),
+    point("L01:p2", "11001", 100000, at(1500)),
+    point("L02:p3", "11001", 300000, at(3000), "L02"),
+    point("L01:p4", "11001", 700000, at(4000)),
+  ];
+  const wide = buildZones([s], munis, points, new Set(["000001"]));
+  const byId = new Map(wide.areas.map((f) => [f.properties.areaId, f.properties]));
+  expect(byId.get("station:000001")).toMatchObject({ count: 1, median: 900000 });
+  expect(byId.get("wide:000001")).toMatchObject({
+    kind: "wide",
+    count: 2,
+    median: 200000,
+    l01Count: 1,
+    l02Count: 1,
+    tradeCount: 0,
+  });
+  expect(byId.get("outside:11001")).toMatchObject({ count: 1, median: 700000 });
+  expect(wide.stationCount + wide.wideCount + wide.outsideCount).toBe(4);
+  const excluded = buildZones([s], munis, points, new Set());
+  const byId2 = new Map(excluded.areas.map((f) => [f.properties.areaId, f.properties]));
+  expect(byId2.has("wide:000001")).toBe(false);
+  expect(byId2.get("outside:11001")).toMatchObject({ count: 3, median: 300000 });
+});
+
+test("広域: 面は内側をくり抜き、圏外は両方をくり抜く", () => {
+  const s = ranked("000001", "S駅", [139, 35], 1);
+  const munis = [muni("11001", "A市", rect(138.9, 34.9, 139.1, 35.1))];
+  const result = buildZones([s], munis, [], new Set(["000001"]));
+  const wide = result.areas.find((f) => f.properties.kind === "wide")!;
+  const polys =
+    wide.geometry.type === "Polygon" ? [wide.geometry.coordinates] : wide.geometry.coordinates;
+  expect(polys.some((poly) => poly.length > 1)).toBe(true); // hole for the inner zone
+  expect(wide.properties).toMatchObject({ count: 0, median: null });
+  const outside = result.areas.find((f) => f.properties.kind === "outside")!;
+  expect(outside.geometry.type).toBe("MultiPolygon");
+});

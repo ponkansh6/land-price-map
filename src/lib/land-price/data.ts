@@ -26,7 +26,7 @@ export type PointProperties = {
   price: number;
   source: LandSource;
   valuationDate: ValuationDate;
-  kind: "station" | "outside";
+  kind: "station" | "wide" | "outside";
   areaId: string;
   stationId?: string;
   stationName?: string;
@@ -331,7 +331,7 @@ export function buildPointsGeoJson(
           valuationDate: point.valuationDate,
           kind: a.kind,
           areaId: a.areaId,
-          ...(a.kind === "station" ? { stationId: a.stationId, stationName: a.stationName } : {}),
+          ...(a.kind !== "outside" ? { stationId: a.stationId, stationName: a.stationName } : {}),
         },
       };
     }),

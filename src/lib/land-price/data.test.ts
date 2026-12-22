@@ -170,7 +170,7 @@ describe("median", () => {
 });
 
 describe("buildPointsGeoJson", () => {
-  test("schemaVersion 4とkind/areaId、駅フィールドは駅圏内のみ", () => {
+  test("schemaVersion 6とkind/areaId、駅フィールドは駅圏・広域のみ", () => {
     const points = [point({}), l02Point({ id: "L02:01101-000-009" })];
     const assignments = new Map([
       [
@@ -185,8 +185,8 @@ describe("buildPointsGeoJson", () => {
       [points[1].id, { kind: "outside" as const, areaId: "outside:01101", code: "01101" }],
     ]);
     const geojson = buildPointsGeoJson(points, assignments);
-    expect(SCHEMA_VERSION).toBe(5);
-    expect(geojson.schemaVersion).toBe(5);
+    expect(SCHEMA_VERSION).toBe(6);
+    expect(geojson.schemaVersion).toBe(6);
     expect(geojson.features[0]?.properties).toEqual({
       id: "L01:01101-000-001",
       code: "01101",

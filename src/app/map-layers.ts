@@ -57,6 +57,16 @@ export function buildMapStyle(): Record<string, unknown> {
         },
       },
       {
+        id: "wide-fill",
+        type: "fill",
+        source: "areas",
+        filter: ["==", ["get", "kind"], "wide"],
+        paint: {
+          "fill-color": areaFillColorExpression(),
+          "fill-opacity": 0.68,
+        },
+      },
+      {
         id: "station-fill",
         type: "fill",
         source: "areas",
@@ -70,10 +80,34 @@ export function buildMapStyle(): Record<string, unknown> {
         id: "areas-outline",
         type: "line",
         source: "areas",
+        filter: ["==", ["get", "kind"], "outside"],
         paint: {
           "line-color": "#5b6b66",
           "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.7, 12, 1.4],
           "line-opacity": 0.9,
+        },
+      },
+      {
+        id: "wide-outline",
+        type: "line",
+        source: "areas",
+        filter: ["==", ["get", "kind"], "wide"],
+        paint: {
+          "line-color": "#173d36",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.4, 8, 1.1, 12, 2],
+          "line-dasharray": [2.5, 1.8],
+          "line-opacity": 0.95,
+        },
+      },
+      {
+        id: "station-outline",
+        type: "line",
+        source: "areas",
+        filter: ["==", ["get", "kind"], "station"],
+        paint: {
+          "line-color": "#173d36",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.3, 8, 0.9, 12, 1.7],
+          "line-opacity": 0.95,
         },
       },
       {

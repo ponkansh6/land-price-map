@@ -3,7 +3,7 @@ import type { Feature, Point } from "geojson";
 import type { PointProperties } from "./data.ts";
 import type { AreaFeature } from "./jr-zones.ts";
 import { isRecord, validGeometry, validPosition } from "./geometry.ts";
-import { outsideAreaId, SCHEMA_VERSION, stationAreaId } from "./schema.ts";
+import { outsideAreaId, SCHEMA_VERSION, stationAreaId, wideAreaId } from "./schema.ts";
 
 export type PointFeature = Feature<Point, PointProperties>;
 type Collection<T> = { type: "FeatureCollection"; schemaVersion: number; features: T[] };
@@ -28,6 +28,9 @@ function count(value: unknown): value is number {
 function validAssignment(p: Record<string, unknown>): boolean {
   if (p.kind === "station") {
     return text(p.stationId) && text(p.stationName) && p.areaId === stationAreaId(p.stationId);
+  }
+  if (p.kind === "wide") {
+    return text(p.stationId) && text(p.stationName) && p.areaId === wideAreaId(p.stationId);
   }
   return (
     p.kind === "outside" &&
@@ -95,9 +98,9 @@ export function isAreasCollection(value: unknown): value is Collection<AreaFeatu
     )
       return false;
     if (!validDisplayStats(p)) return false;
-    if (p.kind === "station") {
+    if (p.kind === "station" || p.kind === "wide") {
       if (
-        f.geometry.type !== "Polygon" ||
+        (p.kind === "station" && f.geometry.type !== "Polygon") ||
         !count(p.rank) ||
         !p.rank ||
         !count(p.passengersPerDay) ||
@@ -106,6 +109,28 @@ export function isAreasCollection(value: unknown): value is Collection<AreaFeatu
       )
         return false;
     } else if (!text(p.name)) return false;
+  }
+  // A wide area must belong to a delivered inner station area with the same
+  // station facts; trades never supplement the wide band.
+  const stations = new Map<string, Record<string, unknown>>();
+  for (const f of value.features as { properties: Record<string, unknown> }[]) {
+    if (f.properties.kind === "station")
+      stations.set(f.properties.stationId as string, f.properties);
+  }
+  for (const f of value.features as { properties: Record<string, unknown> }[]) {
+    const p = f.properties;
+    if (p.kind !== "wide") continue;
+    if (p.tradeCount !== 0) return false;
+    const parent = stations.get(p.stationId as string);
+    if (!parent) return false;
+    if (
+      parent.stationName !== p.stationName ||
+      parent.rank !== p.rank ||
+      parent.passengersPerDay !== p.passengersPerDay ||
+      parent.centerLon !== p.centerLon ||
+      parent.centerLat !== p.centerLat
+    )
+      return false;
   }
   return true;
 }
@@ -120,7 +145,15 @@ export function isPointsCollection(
   const remaining = new Map(
     areas.map(({ properties: p }) => [
       p.areaId,
-      { L01: p.l01Count, L02: p.l02Count, expectedMedian: p.median, prices: [] as number[] },
+      {
+        L01: p.l01Count,
+        L02: p.l02Count,
+        expectedMedian: p.median,
+        prices: [] as number[],
+        kind: p.kind,
+        stationId: p.kind === "outside" ? undefined : p.stationId,
+        stationName: p.kind === "outside" ? undefined : p.stationName,
+      },
     ]),
   );
   for (const f of value.features) {
@@ -149,7 +182,11 @@ export function isPointsCollection(
     if (p.source !== "L01" && p.source !== "L02") return false;
     if (p.valuationDate !== (p.source === "L01" ? "2026-01-01" : "2026-07-01")) return false;
     const area = remaining.get(p.areaId);
-    if (!area || --area[p.source] < 0) return false;
+    if (!area || area.kind !== p.kind) return false;
+    if (area.kind === "outside") {
+      if (p.stationId !== undefined || p.stationName !== undefined) return false;
+    } else if (p.stationId !== area.stationId || p.stationName !== area.stationName) return false;
+    if (--area[p.source] < 0) return false;
     area.prices.push(p.price);
     ids.add(p.id);
   }

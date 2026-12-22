@@ -1,14 +1,27 @@
 import distance from "@turf/distance";
 import type { Feature, MultiPolygon, Polygon } from "geojson";
+import polygonClipping from "polygon-clipping";
 import { median, type LandPoint } from "./data.ts";
 import type { RankedStation } from "./jr-ranking.ts";
 import { cutMunicipalities, type Municipality } from "./municipalities.ts";
-import { outsideAreaId, stationAreaId, type Assignment, type Stats } from "./schema.ts";
+import { outsideAreaId, stationAreaId, wideAreaId, type Assignment, type Stats } from "./schema.ts";
 
 export const WALK_RADIUS_METERS = 1200;
+export const WIDE_RADIUS_METERS = 3600;
 
 export type StationAreaProperties = Stats & {
   kind: "station";
+  areaId: string;
+  stationId: string;
+  stationName: string;
+  rank: number;
+  passengersPerDay: number;
+  passengerYear: 2024;
+  centerLon: number;
+  centerLat: number;
+};
+export type WideAreaProperties = Stats & {
+  kind: "wide";
   areaId: string;
   stationId: string;
   stationName: string;
@@ -24,19 +37,26 @@ export type OutsideAreaProperties = Stats & {
   code: string;
   name: string;
 };
-export type AreaProperties = StationAreaProperties | OutsideAreaProperties;
+export type AreaProperties = StationAreaProperties | WideAreaProperties | OutsideAreaProperties;
 export type StationAreaFeature = Feature<Polygon, StationAreaProperties>;
+export type WideAreaFeature = Feature<Polygon | MultiPolygon, WideAreaProperties>;
 export type OutsideAreaFeature = Feature<Polygon | MultiPolygon, OutsideAreaProperties>;
-export type AreaFeature = StationAreaFeature | OutsideAreaFeature;
+export type AreaFeature = StationAreaFeature | WideAreaFeature | OutsideAreaFeature;
 export type AssignedPoint = LandPoint & {
-  kind: "station" | "outside";
+  kind: "station" | "wide" | "outside";
   areaId: string;
   stationId?: string;
   stationName?: string;
 };
 
-export function classifyDistance(d: number | null): "inside" | "outside" {
-  return d !== null && d <= WALK_RADIUS_METERS ? "inside" : "outside";
+export function classifyDistance(
+  d: number | null,
+  wideEligible = false,
+): "inside" | "wide" | "outside" {
+  if (d === null) return "outside";
+  if (d <= WALK_RADIUS_METERS) return "inside";
+  if (wideEligible && d <= WIDE_RADIUS_METERS) return "wide";
+  return "outside";
 }
 
 export function nearestStation(
@@ -142,21 +162,24 @@ function closeRing(ring: [number, number][]): Ring {
   return [...ring, [first[0], first[1]]];
 }
 
-function stationPolygon(station: RankedStation, all: RankedStation[]): Polygon {
+function stationPolygon(
+  station: RankedStation,
+  competitors: RankedStation[],
+  radius = WALK_RADIUS_METERS,
+  sides = 24,
+  requireCenter = true,
+): Polygon {
   const [lon0, lat0] = station.coordinates;
   const center = project(lon0, lat0, lon0, lat0);
   let cell: [number, number][] = [];
-  for (let i = 0; i < 24; i++) {
-    const a = (i * Math.PI * 2) / 24;
-    cell.push([
-      center[0] + WALK_RADIUS_METERS * Math.cos(a),
-      center[1] + WALK_RADIUS_METERS * Math.sin(a),
-    ]);
+  for (let i = 0; i < sides; i++) {
+    const a = (i * Math.PI * 2) / sides;
+    cell.push([center[0] + radius * Math.cos(a), center[1] + radius * Math.sin(a)]);
   }
-  for (const other of all) {
+  for (const other of competitors) {
     if (other.stationId === station.stationId) continue;
     const rough = distance(station.coordinates, other.coordinates, { units: "meters" });
-    if (rough > WALK_RADIUS_METERS * 2.5) continue;
+    if (rough > radius * 2.5) continue;
     const q = project(other.coordinates[0], other.coordinates[1], lon0, lat0);
     const dx = q[0] - center[0];
     const dy = q[1] - center[1];
@@ -167,7 +190,7 @@ function stationPolygon(station: RankedStation, all: RankedStation[]): Polygon {
   }
   const ring = closeRing(cell);
   if (ring.length < 4) throw new Error(`駅圏ポリゴンが不正です: ${station.stationId}`);
-  if (!pointInRing(center, ring))
+  if (requireCenter && !pointInRing(center, ring))
     throw new Error(`駅中心が駅圏ポリゴン外です: ${station.stationId}`);
   if (ringArea(ring) <= 0) throw new Error(`駅圏ポリゴンの面積が0です: ${station.stationId}`);
   const outRing = ring.map(([x, y]) => unproject(x, y, lon0, lat0)) as Ring;
@@ -186,16 +209,82 @@ function stationPolygon(station: RankedStation, all: RankedStation[]): Polygon {
   return { type: "Polygon", coordinates: [outRing] };
 }
 
+type BBox = [number, number, number, number];
+function bboxOf(geometry: Polygon | MultiPolygon): BBox {
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  for (const poly of polys)
+    for (const ring of poly)
+      for (const [x, y] of ring) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+  return [minX, minY, maxX, maxY];
+}
+function bboxIntersects(a: BBox, b: BBox): boolean {
+  return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+}
+
+/**
+ * Wide-zone display geometry: 16-gon of radius 3,600m split by bisectors
+ * against other wide-eligible stations only, then every inner station zone
+ * (including excluded stations' and its own) cut out. Null when fully covered.
+ */
+function widePolygon(
+  station: RankedStation,
+  wideStations: RankedStation[],
+  innerAreas: StationAreaFeature[],
+): Polygon | MultiPolygon | null {
+  const candidate = stationPolygon(station, wideStations, WIDE_RADIUS_METERS, 16);
+  // Display geometry only: rounding to ~1cm avoids polygon-clipping ring
+  // failures from near-identical vertices between candidate and cutters.
+  const roundRing = (ring: number[][]) =>
+    ring.map(([x, y]) => [Math.round(x * 1e7) / 1e7, Math.round(y * 1e7) / 1e7]);
+  const roundedCandidate = candidate.coordinates.map(roundRing);
+  const roundedCutter = (geometry: Polygon) => geometry.coordinates.map(roundRing);
+  const bbox = bboxOf(candidate);
+  const cutters = innerAreas.filter((f) => bboxIntersects(bbox, bboxOf(f.geometry)));
+  if (cutters.length === 0) return candidate;
+  let result: MultiPolygon["coordinates"];
+  try {
+    result = [roundedCandidate] as MultiPolygon["coordinates"];
+    for (const f of cutters) {
+      if (result.length === 0) break;
+      result = polygonClipping.difference(
+        result as never,
+        roundedCutter(f.geometry) as never,
+      ) as MultiPolygon["coordinates"];
+    }
+  } catch (error) {
+    throw new Error(
+      `広域駅圏の切り抜きに失敗しました: ${station.stationId} (${station.stationName}) ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!result || result.length === 0) return null;
+  if (result.length === 1) return { type: "Polygon", coordinates: result[0] };
+  return { type: "MultiPolygon", coordinates: result };
+}
+
 export function buildZones(
   rankedStations: RankedStation[],
   municipalities: Municipality[],
   points: LandPoint[],
+  wideEligible: ReadonlySet<string> = new Set(),
 ): {
   areas: AreaFeature[];
   points: AssignedPoint[];
   assignments: Map<string, Assignment>;
   stationCount: number;
+  wideCount: number;
   outsideCount: number;
+  omittedWide: string[];
+  omittedOutside: string[];
+  distanceCalculations: number;
 } {
   for (let i = 0; i < rankedStations.length; i++) {
     for (let j = i + 1; j < rankedStations.length; j++) {
@@ -208,26 +297,75 @@ export function buildZones(
       }
     }
   }
+  const wideStations = rankedStations.filter((st) => wideEligible.has(st.stationId));
+  // 0.1-degree grid: at Japanese latitudes a cell is >= ~7.7km wide in
+  // longitude and ~11km in latitude, so the 3x3 neighborhood always covers
+  // the 3,600m wide radius.
+  const grid = new Map<string, RankedStation[]>();
+  const cellKey = (lon: number, lat: number) => `${Math.floor(lon * 10)},${Math.floor(lat * 10)}`;
+  for (const station of rankedStations) {
+    const key = cellKey(station.coordinates[0], station.coordinates[1]);
+    const list = grid.get(key) ?? [];
+    list.push(station);
+    grid.set(key, list);
+  }
+  const nearbyStations = (coordinates: [number, number]): RankedStation[] => {
+    const cx = Math.floor(coordinates[0] * 10);
+    const cy = Math.floor(coordinates[1] * 10);
+    const out: RankedStation[] = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) out.push(...(grid.get(`${cx + dx},${cy + dy}`) ?? []));
+    return out;
+  };
   const muniCodes = new Set(municipalities.map((m) => m.code));
   const grouped = new Map<string, LandPoint[]>();
-  for (const s of rankedStations) grouped.set(stationAreaId(s.stationId), []);
+  for (const st of rankedStations) grouped.set(stationAreaId(st.stationId), []);
+  for (const st of wideStations) grouped.set(wideAreaId(st.stationId), []);
   for (const m of municipalities) grouped.set(outsideAreaId(m.code), []);
   const assignments = new Map<string, Assignment>();
   const assigned: AssignedPoint[] = [];
   let stationCount = 0;
+  let wideCount = 0;
   let outsideCount = 0;
+  let distanceCalculations = 0;
   for (const point of points) {
     if (assignments.has(point.id)) throw new Error(`地点IDが重複しています: ${point.id}`);
-    const station = nearestStation(point.coordinates, rankedStations);
+    type Best = { station: RankedStation; meters: number };
+    let bestInner: Best | null = null as Best | null;
+    let bestWide: Best | null = null as Best | null;
+    for (const station of nearbyStations(point.coordinates)) {
+      const meters = distance(point.coordinates, station.coordinates, { units: "meters" });
+      distanceCalculations++;
+      const cls = classifyDistance(meters, wideEligible.has(station.stationId));
+      if (cls === "outside") continue;
+      const current: Best | null = cls === "inside" ? bestInner : bestWide;
+      if (
+        !current ||
+        meters < current.meters ||
+        (meters === current.meters &&
+          station.stationId.localeCompare(current.station.stationId) < 0)
+      ) {
+        if (cls === "inside") bestInner = { station, meters };
+        else bestWide = { station, meters };
+      }
+    }
     let assignment: Assignment;
-    if (station) {
+    if (bestInner) {
       assignment = {
         kind: "station",
-        areaId: stationAreaId(station.stationId),
-        stationId: station.stationId,
-        stationName: station.stationName,
+        areaId: stationAreaId(bestInner.station.stationId),
+        stationId: bestInner.station.stationId,
+        stationName: bestInner.station.stationName,
       };
       stationCount++;
+    } else if (bestWide) {
+      assignment = {
+        kind: "wide",
+        areaId: wideAreaId(bestWide.station.stationId),
+        stationId: bestWide.station.stationId,
+        stationName: bestWide.station.stationName,
+      };
+      wideCount++;
     } else {
       if (!muniCodes.has(point.code)) {
         throw new Error(`市区町村に結合できません: ${point.id} code=${point.code}`);
@@ -241,7 +379,7 @@ export function buildZones(
       ...point,
       kind: assignment.kind,
       areaId: assignment.areaId,
-      ...(assignment.kind === "station"
+      ...(assignment.kind !== "outside"
         ? { stationId: assignment.stationId, stationName: assignment.stationName }
         : {}),
     });
@@ -263,11 +401,49 @@ export function buildZones(
       ...summarize(grouped.get(stationAreaId(station.stationId)) ?? []),
     },
   }));
+  const wideAreas: WideAreaFeature[] = [];
+  const omittedWide: string[] = [];
+  for (const station of wideStations) {
+    const geometry = widePolygon(station, wideStations, stationAreas);
+    const stats = summarize(grouped.get(wideAreaId(station.stationId)) ?? []);
+    if (!geometry) {
+      if (stats.count > 0)
+        throw new Error(
+          `広域駅圏の面が消失しましたが地点が残っています: ${station.stationId} (${station.stationName}) count=${stats.count}`,
+        );
+      omittedWide.push(station.stationId);
+      continue;
+    }
+    wideAreas.push({
+      type: "Feature",
+      geometry,
+      properties: {
+        kind: "wide",
+        areaId: wideAreaId(station.stationId),
+        stationId: station.stationId,
+        stationName: station.stationName,
+        rank: station.rank,
+        passengersPerDay: station.passengersPerDay,
+        passengerYear: 2024,
+        centerLon: station.coordinates[0],
+        centerLat: station.coordinates[1],
+        ...stats,
+      },
+    });
+  }
   const cut = cutMunicipalities(
     municipalities,
-    stationAreas.map((f) => ({ stationId: f.properties.stationId, geometry: f.geometry })),
+    [...stationAreas, ...wideAreas].map((f) => ({
+      areaId: f.properties.areaId,
+      geometry: f.geometry,
+    })),
+    new Set(
+      municipalities
+        .filter((m) => (grouped.get(outsideAreaId(m.code)) ?? []).length === 0)
+        .map((m) => m.code),
+    ),
   );
-  const outsideAreas: OutsideAreaFeature[] = cut.map((muni) => ({
+  const outsideAreas: OutsideAreaFeature[] = cut.kept.map((muni) => ({
     type: "Feature",
     geometry: muni.geometry,
     properties: {
@@ -279,10 +455,14 @@ export function buildZones(
     },
   }));
   return {
-    areas: [...stationAreas, ...outsideAreas],
+    areas: [...stationAreas, ...wideAreas, ...outsideAreas],
     points: assigned,
     assignments,
     stationCount,
+    wideCount,
     outsideCount,
+    omittedWide,
+    omittedOutside: cut.omitted,
+    distanceCalculations,
   };
 }

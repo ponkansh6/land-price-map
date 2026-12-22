@@ -21,6 +21,10 @@ import { rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
 import { buildZones } from "../src/lib/land-price/jr-zones.ts";
 import { parseMunicipalities } from "../src/lib/land-price/municipalities.ts";
 import { JR_STATION_LIMIT } from "../src/lib/land-price/schema.ts";
+import {
+  resolveStationPrefectures,
+  wideStationIds,
+} from "../src/lib/land-price/station-prefectures.ts";
 import { applySupplement, loadTradeInputs, runSupplement } from "./trade-data.ts";
 
 const ROOT = process.cwd();
@@ -202,7 +206,17 @@ async function main(): Promise<void> {
     JSON.parse(await readFile(simplifiedPath, "utf8")) as unknown,
   );
   console.log(`[municipalities] count=${municipalities.length}`);
-  const zones = buildZones(ranked.stations, municipalities, deduped.points);
+  const prefectures = resolveStationPrefectures(ranked.stations, municipalities);
+  const wideIds = wideStationIds(prefectures);
+  console.log(
+    `[wide] targetStations=${wideIds.size} excludedStations=${ranked.stations.length - wideIds.size}`,
+  );
+  const zonesStart = Date.now();
+  const zones = buildZones(ranked.stations, municipalities, deduped.points, wideIds);
+  console.log(
+    `[zones] buildZonesMs=${Date.now() - zonesStart} distanceCalculations=${zones.distanceCalculations} ` +
+      `omittedWide=${zones.omittedWide.join(",") || "none"} omittedOutside=${zones.omittedOutside.join(",") || "none"}`,
+  );
 
   // Plan 05: supplement sparse station areas with land trades. Original
   // public stats and point assignments are not modified.
@@ -243,7 +257,7 @@ async function main(): Promise<void> {
     }
   }
   console.log(
-    `[zones] areas=${zones.areas.length} stationPoints=${zones.stationCount} outsidePoints=${zones.outsideCount}`,
+    `[zones] areas=${zones.areas.length} stationPoints=${zones.stationCount} widePoints=${zones.wideCount} outsidePoints=${zones.outsideCount}`,
   );
 
   // validation: input ID set == delivered ID set, per-area stats recompute
@@ -258,8 +272,12 @@ async function main(): Promise<void> {
       `入力と配信の地点ID集合が一致しません: input=${inputIds.size} delivered=${pointIds.size}`,
     );
   }
-  if (zones.stationCount + zones.outsideCount !== deduped.points.length) {
-    throw new Error("圏内+圏外が全地点数と一致しません");
+  if (zones.stationCount + zones.wideCount + zones.outsideCount !== deduped.points.length) {
+    throw new Error("駅圏+広域+圏外が全地点数と一致しません");
+  }
+  for (const area of zones.areas) {
+    if (area.properties.kind === "wide" && !wideIds.has(area.properties.stationId))
+      throw new Error(`広域対象外の駅に広域面があります: ${area.properties.areaId}`);
   }
   const byArea = new Map<string, typeof zones.points>();
   for (const p of zones.points) {
@@ -284,7 +302,7 @@ async function main(): Promise<void> {
   for (const p of zones.points) {
     if (!areaIds.has(p.areaId)) throw new Error(`地点の所属面がありません: ${p.id}`);
   }
-  for (const kind of ["station", "outside"] as const) {
+  for (const kind of ["station", "wide", "outside"] as const) {
     const areas = zones.areas.filter((a) => a.properties.kind === kind);
     const zero = areas.filter((a) => a.properties.count === 0).length;
     console.log(`[distribution:${kind}] areas=${areas.length} zero=${zero}`);

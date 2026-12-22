@@ -1,8 +1,9 @@
 export const JR_STATION_LIMIT = 800;
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export type Assignment =
   | { kind: "station"; areaId: string; stationId: string; stationName: string }
+  | { kind: "wide"; areaId: string; stationId: string; stationName: string }
   | { kind: "outside"; areaId: string; code: string };
 
 export type TradeAdjustment = "none" | "raw" | "time" | "time-level";
@@ -23,6 +24,9 @@ export type Stats = {
 
 export function stationAreaId(stationId: string): string {
   return `station:${stationId}`;
+}
+export function wideAreaId(stationId: string): string {
+  return `wide:${stationId}`;
 }
 export function outsideAreaId(code: string): string {
   return `outside:${code}`;

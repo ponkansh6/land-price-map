@@ -46,6 +46,21 @@ export function MapLegend({ title, hasSelection }: { title: string; hasSelection
             <span className="legend-label">{NO_DATA_LABEL}</span>
           </li>
         </ul>
+        <ul className="legend-lines">
+          <li className="legend-item">
+            <span className="legend-line legend-line-solid" aria-hidden="true" />
+            <span className="legend-label">駅圏 15分以内</span>
+          </li>
+          <li className="legend-item">
+            <span className="legend-line legend-line-dashed" aria-hidden="true" />
+            <span className="legend-label">広域駅圏 15分超〜45分以内</span>
+          </li>
+          <li className="legend-item">
+            <span className="legend-line legend-line-thin" aria-hidden="true" />
+            <span className="legend-label">駅圏外 市区町村別</span>
+          </li>
+        </ul>
+        <p className="legend-note">表示境界は概略。地点の所属は駅からの直線距離で判定</p>
       </div>
       <div className="legend-bar" aria-hidden="true">
         {PRICE_BANDS.map((band) => (

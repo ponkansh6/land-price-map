@@ -15,7 +15,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number) => ({
 
 const areas = {
   type: "FeatureCollection",
-  schemaVersion: 5,
+  schemaVersion: 6,
   features: [
     {
       type: "Feature",
@@ -149,6 +149,49 @@ const areas = {
         tradeAdjustment: "none",
       },
     },
+    {
+      type: "Feature",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [139.4, 35.4],
+            [140.1, 35.4],
+            [140.1, 36.0],
+            [139.4, 36.0],
+            [139.4, 35.4],
+          ],
+          [
+            [139.5, 35.5],
+            [140.0, 35.5],
+            [140.0, 35.9],
+            [139.5, 35.9],
+            [139.5, 35.5],
+          ],
+        ],
+      },
+      properties: {
+        kind: "wide",
+        areaId: "wide:000001",
+        stationId: "000001",
+        stationName: "S",
+        rank: 1,
+        passengersPerDay: 100000,
+        passengerYear: 2024,
+        centerLon: 139.75,
+        centerLat: 35.7,
+        median: 50000,
+        count: 1,
+        l01Count: 1,
+        l02Count: 0,
+        displayCount: 1,
+        displayMedian: 50000,
+        tradeCount: 0,
+        tradeWindowQuarters: 0,
+        tradeEnd: "",
+        tradeAdjustment: "none",
+      },
+    },
   ],
 };
 
@@ -171,15 +214,19 @@ function point(
       price,
       source,
       valuationDate: source === "L01" ? "2026-01-01" : "2026-07-01",
-      kind: areaId.startsWith("station:") ? "station" : "outside",
+      kind: areaId.startsWith("station:")
+        ? "station"
+        : areaId.startsWith("wide:")
+          ? "wide"
+          : "outside",
       areaId,
-      ...(areaId.startsWith("station:") ? { stationId: "000001", stationName: "S" } : {}),
+      ...(areaId.startsWith("outside:") ? {} : { stationId: "000001", stationName: "S" }),
     },
   };
 }
 const points = {
   type: "FeatureCollection",
-  schemaVersion: 5,
+  schemaVersion: 6,
   features: [
     point("L01:p1", "00001", "A市中央1丁目", 100000, "L01", "station:000001", [139.75, 35.7]),
     point("L02:p2", "00002", "B市駅前2丁目", 300000, "L02", "station:000001", [139.8, 35.72]),
@@ -187,12 +234,13 @@ const points = {
     point("L01:p3", "00001", "A市南3丁目", 20000, "L01", "outside:00001", [139.75, 35.2]),
     point("L02:p4", "00001", "A市南4丁目", 40000, "L02", "outside:00001", [139.8, 35.22]),
     point("L02:p5", "00002", "B市南5丁目", 90000, "L02", "outside:00002", [140.25, 35.2]),
+    point("L01:p7", "00001", "A市広域7丁目", 50000, "L01", "wide:000001", [139.75, 35.45]),
   ],
 };
 
 const TRANSPARENT_PNG = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
-const stationButton = (page: Page, rank: number, name: string) =>
-  page.getByRole("button", { name: new RegExp(`^${rank}\\s*${name}`) });
+const stationButton = (page: Page, _rank: number, name: string) =>
+  page.getByRole("button", { name: `${name}駅 15分以内`, exact: true });
 const muniButton = (page: Page, name: string) =>
   page.getByRole("button", { name: new RegExp(`^${name}`) });
 
@@ -215,7 +263,9 @@ test("初期表示で凡例と一覧入口が見える", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "地価マップ" })).toBeVisible();
   await expect(
-    page.getByText("駅圏・駅圏外の住宅地中央値（一部は土地取引を含む参考値）", { exact: true }),
+    page.getByText("駅圏・広域駅圏・駅圏外の住宅地中央値（一部は土地取引を含む参考値）", {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "駅・市区町村" })).toBeVisible();
 });
@@ -327,12 +377,12 @@ test("遅延した地点応答が古い選択を上書きしない", async ({ pa
   await expect(page.getByRole("button", { name: /A市中央1丁目/ })).toHaveCount(0);
 });
 
-test("v4データはエラーになり再取得で復旧する", async ({ page }) => {
+test("v5データはエラーになり再取得で復旧する", async ({ page }) => {
   let calls = 0;
   await page.unroute("**/data/2026/areas.geojson*");
   await page.route("**/data/2026/areas.geojson*", async (route) => {
     calls += 1;
-    const body = calls === 1 ? { ...areas, schemaVersion: 4 } : areas;
+    const body = calls === 1 ? { ...areas, schemaVersion: 5 } : areas;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -477,4 +527,20 @@ test("駅圏の境界のすぐ外側はクリックした自治体を選ぶ", as
   }).toPass({ timeout: 8000 });
   await click(-2);
   await expect(page.getByRole("heading", { name: "A県A市" })).toBeVisible();
+});
+
+test("駅Sの広域駅圏へ一覧と詳細から切り替え、地点詳細から戻る", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "駅・市区町村" }).click();
+  await page.getByLabel("駅名で絞り込み").fill("S");
+  await page.getByRole("button", { name: "S駅 15分超〜45分", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "S駅（広域駅圏）" })).toBeVisible();
+  await expect(page.getByText("広域駅圏の住宅地中央値")).toBeVisible();
+  await expect(page.getByText("50,000 円/㎡").first()).toBeVisible();
+  await page.getByRole("button", { name: /A市広域7丁目/ }).click();
+  await expect(page.getByText("地点の詳細")).toBeVisible();
+  await page.getByRole("button", { name: "区域の詳細に戻る" }).click();
+  await expect(page.getByRole("heading", { name: "S駅（広域駅圏）" })).toBeVisible();
+  await page.getByRole("button", { name: "S駅 15分以内", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "S駅", exact: true })).toBeVisible();
 });

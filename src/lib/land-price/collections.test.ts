@@ -103,8 +103,84 @@ test("取引数の矛盾・区域種別違反・旧版混在を拒否する", ()
     isAreasCollection(stationArea({ count: 3, l01Count: 3, median: 100000, displayCount: 6 })),
   ).toBe(false);
   expect(isAreasCollection(stationArea({ tradeAdjustment: "none" }))).toBe(false);
-  expect(isAreasCollection({ ...stationArea({}), schemaVersion: 4 })).toBe(false);
+  expect(isAreasCollection({ ...stationArea({}), schemaVersion: 5 })).toBe(false);
   const outside = structuredClone(areas);
   outside.features[0].properties.tradeCount = 1;
   expect(isAreasCollection(outside)).toBe(false);
+});
+
+const wideFeature = (props: Record<string, unknown>) => ({
+  type: "Feature",
+  geometry: {
+    type: "MultiPolygon",
+    coordinates: [
+      [
+        [
+          [139, 35],
+          [139, 36],
+          [140, 35],
+          [139, 35],
+        ],
+        [
+          [139.2, 35.2],
+          [139.3, 35.2],
+          [139.2, 35.3],
+          [139.2, 35.2],
+        ],
+      ],
+    ],
+  },
+  properties: {
+    kind: "wide",
+    areaId: "wide:000001",
+    stationId: "000001",
+    stationName: "S",
+    rank: 1,
+    passengersPerDay: 1000,
+    passengerYear: 2024,
+    centerLon: 139.5,
+    centerLat: 35.5,
+    count: 0,
+    l01Count: 0,
+    l02Count: 0,
+    median: null,
+    displayCount: 0,
+    displayMedian: null,
+    tradeCount: 0,
+    tradeWindowQuarters: 0,
+    tradeEnd: "",
+    tradeAdjustment: "none",
+    ...props,
+  },
+});
+
+test("広域は親駅と一致すれば受け入れ、不一致・親なし・取引混入は拒否する", () => {
+  const parent = stationArea({}).features[0];
+  const collection = (features: unknown[]) => ({
+    type: "FeatureCollection",
+    schemaVersion: SCHEMA_VERSION,
+    features,
+  });
+  expect(isAreasCollection(collection([parent, wideFeature({})]))).toBe(true);
+  expect(isAreasCollection(collection([wideFeature({})]))).toBe(false);
+  expect(isAreasCollection(collection([parent, wideFeature({ stationName: "X" })]))).toBe(false);
+  expect(isAreasCollection(collection([parent, wideFeature({ rank: 2 })]))).toBe(false);
+  expect(
+    isAreasCollection(
+      collection([
+        parent,
+        wideFeature({
+          tradeCount: 3,
+          displayCount: 3,
+          displayMedian: 100000,
+          tradeWindowQuarters: 12,
+          tradeEnd: "2026Q2",
+          tradeAdjustment: "raw",
+        }),
+      ]),
+    ),
+  ).toBe(false);
+  expect(isAreasCollection(collection([parent, wideFeature({ areaId: "station:000001" })]))).toBe(
+    false,
+  );
 });
