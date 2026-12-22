@@ -15,7 +15,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number) => ({
 
 const areas = {
   type: "FeatureCollection",
-  schemaVersion: 4,
+  schemaVersion: 5,
   features: [
     {
       type: "Feature",
@@ -34,6 +34,12 @@ const areas = {
         count: 3,
         l01Count: 2,
         l02Count: 1,
+        displayCount: 3,
+        displayMedian: 200000,
+        tradeCount: 0,
+        tradeWindowQuarters: 0,
+        tradeEnd: "",
+        tradeAdjustment: "none",
       },
     },
     {
@@ -53,6 +59,12 @@ const areas = {
         count: 0,
         l01Count: 0,
         l02Count: 0,
+        displayCount: 3,
+        displayMedian: 110000,
+        tradeCount: 3,
+        tradeWindowQuarters: 12,
+        tradeEnd: "2026Q2",
+        tradeAdjustment: "raw",
       },
     },
     {
@@ -67,6 +79,12 @@ const areas = {
         count: 2,
         l01Count: 1,
         l02Count: 1,
+        displayCount: 2,
+        displayMedian: 30000,
+        tradeCount: 0,
+        tradeWindowQuarters: 0,
+        tradeEnd: "",
+        tradeAdjustment: "none",
       },
     },
     {
@@ -81,6 +99,12 @@ const areas = {
         count: 1,
         l01Count: 0,
         l02Count: 1,
+        displayCount: 1,
+        displayMedian: 90000,
+        tradeCount: 0,
+        tradeWindowQuarters: 0,
+        tradeEnd: "",
+        tradeAdjustment: "none",
       },
     },
     {
@@ -117,6 +141,12 @@ const areas = {
         count: 0,
         l01Count: 0,
         l02Count: 0,
+        displayCount: 0,
+        displayMedian: null,
+        tradeCount: 0,
+        tradeWindowQuarters: 0,
+        tradeEnd: "",
+        tradeAdjustment: "none",
       },
     },
   ],
@@ -149,7 +179,7 @@ function point(
 }
 const points = {
   type: "FeatureCollection",
-  schemaVersion: 4,
+  schemaVersion: 5,
   features: [
     point("L01:p1", "00001", "A市中央1丁目", 100000, "L01", "station:000001", [139.75, 35.7]),
     point("L02:p2", "00002", "B市駅前2丁目", 300000, "L02", "station:000001", [139.8, 35.72]),
@@ -184,7 +214,9 @@ test.beforeEach(async ({ page }) => {
 test("初期表示で凡例と一覧入口が見える", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "地価マップ" })).toBeVisible();
-  await expect(page.getByText("駅圏・駅圏外の住宅地中央値", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("駅圏・駅圏外の住宅地中央値（一部は土地取引を含む参考値）", { exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "駅・市区町村" })).toBeVisible();
 });
 
@@ -216,7 +248,7 @@ test("駅S→市区町村切替→圏外A→基準地詳細→戻る", async ({ 
   await expect(page.getByText("地点の詳細")).toHaveCount(0);
 });
 
-test("圏外A→B→C→空駅T→全国復帰", async ({ page }) => {
+test("圏外A→B→C→補完駅T→全国復帰", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "駅・市区町村" }).click();
   await page.getByRole("button", { name: "市区町村（駅圏外）" }).click();
@@ -233,7 +265,12 @@ test("圏外A→B→C→空駅T→全国復帰", async ({ page }) => {
   await page.getByRole("button", { name: "駅", exact: true }).click();
   await stationButton(page, 2, "T").click();
   await expect(page.getByRole("heading", { name: "T駅" })).toBeVisible();
-  await expect(page.getByText("住宅地データなし").first()).toBeVisible();
+  await expect(page.getByText("参考中央値", { exact: true })).toBeVisible();
+  await expect(page.getByText("110,000 円/㎡").first()).toBeVisible();
+  await expect(page.getByText("公示・基準地なし・取引3件")).toBeVisible();
+  await expect(page.getByText("公示・基準地のみ: なし")).toBeVisible();
+  await expect(page.getByText(/直近3年（2026年第2四半期まで）/)).toBeVisible();
+  await expect(page.getByText("住宅地データなし")).toHaveCount(0);
   await page.getByRole("button", { name: "全国に戻る" }).click();
   await expect(page.getByRole("heading", { name: "T駅" })).toHaveCount(0);
   await expect(page.getByLabel("駅名で絞り込み")).toHaveValue("");
@@ -290,12 +327,12 @@ test("遅延した地点応答が古い選択を上書きしない", async ({ pa
   await expect(page.getByRole("button", { name: /A市中央1丁目/ })).toHaveCount(0);
 });
 
-test("v3データはエラーになり再取得で復旧する", async ({ page }) => {
+test("v4データはエラーになり再取得で復旧する", async ({ page }) => {
   let calls = 0;
   await page.unroute("**/data/2026/areas.geojson*");
   await page.route("**/data/2026/areas.geojson*", async (route) => {
     calls += 1;
-    const body = calls === 1 ? { ...areas, schemaVersion: 3 } : areas;
+    const body = calls === 1 ? { ...areas, schemaVersion: 4 } : areas;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -353,7 +390,12 @@ test("80件を超える自治体でも最安の地点まで選択できる", asy
     route.fulfill({
       json: {
         ...areas,
-        features: [{ ...a, properties: { ...a.properties, count: 81, l01Count: 81, l02Count: 0 } }],
+        features: [
+          {
+            ...a,
+            properties: { ...a.properties, count: 81, l01Count: 81, l02Count: 0, displayCount: 81 },
+          },
+        ],
       },
     }),
   );

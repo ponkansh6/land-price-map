@@ -57,7 +57,8 @@ describe("price bands", () => {
     const expr = areaFillColorExpression();
     expect(expr[0]).toBe("case");
     expect(JSON.stringify(expr)).toContain("#D5DBD9");
-    expect(JSON.stringify(expr)).toContain('"median"');
+    expect(JSON.stringify(expr)).toContain('"displayMedian"');
+    expect(JSON.stringify(expr)).toContain('"displayCount"');
   });
 
   test("表示整形", () => {

@@ -14,7 +14,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "data:prepare": "node --experimental-strip-types scripts/prepare-data.ts",
-    "verify": "pnpm run format:check && pnpm run lint && pnpm run type-check && pnpm test && pnpm build"
+    "verify": "pnpm run format:check && pnpm run lint && pnpm run type-check && pnpm test && pnpm build",
+    "data:fetch-trades": "node --experimental-strip-types scripts/fetch-trades.ts",
+    "data:report-trades": "node --experimental-strip-types scripts/report-trades.ts"
   },
   "dependencies": {
     "maplibre-gl": "^6.23.0",

@@ -62,11 +62,18 @@ export function nearestStation(
 }
 
 function summarize(points: LandPoint[]): Stats {
+  const m = median(points.map((p) => p.price));
   return {
-    median: median(points.map((p) => p.price)),
+    median: m,
     count: points.length,
     l01Count: points.filter((p) => p.source === "L01").length,
     l02Count: points.filter((p) => p.source === "L02").length,
+    displayCount: points.length,
+    displayMedian: m,
+    tradeCount: 0,
+    tradeWindowQuarters: 0,
+    tradeEnd: "",
+    tradeAdjustment: "none",
   };
 }
 

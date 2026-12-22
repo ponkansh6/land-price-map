@@ -33,6 +33,17 @@ function compactLayout() {
 function pointCountLabel(p: AreaProperties): string {
   return `${p.count}件（公示${p.l01Count}・基準地${p.l02Count}）`;
 }
+function tradePeriodLabel(p: AreaProperties): string {
+  const years = p.tradeWindowQuarters === 12 ? "直近3年" : "直近5年";
+  const [year, quarter] = [p.tradeEnd.slice(0, 4), p.tradeEnd.slice(5)];
+  return `${years}（${year}年第${quarter}四半期まで）`;
+}
+function tradeAdjustmentLabel(p: AreaProperties): string {
+  if (p.tradeAdjustment === "time") return "取引単価は地価公示の変動率で時点補正済み";
+  if (p.tradeAdjustment === "time-level")
+    return "取引単価は地価公示の変動率と価格水準の差で補正済み";
+  return "過去の取引を時点補正なしで含みます";
+}
 function sourceLabel(source: "L01" | "L02"): string {
   return source === "L01" ? "地価公示" : "都道府県地価調査";
 }
@@ -466,7 +477,9 @@ export function LandPriceMap() {
   }, [selection]);
 
   const showPointLayer = showPoints(zoom, pointsState, pointsLoaded);
-  const legendTitle = showPointLayer ? "住宅地の地点価格" : "駅圏・駅圏外の住宅地中央値";
+  const legendTitle = showPointLayer
+    ? "公示・基準地の地点価格"
+    : "駅圏・駅圏外の住宅地中央値（一部は土地取引を含む参考値）";
 
   return (
     <div className="map-shell">
@@ -602,27 +615,52 @@ export function LandPriceMap() {
                 <dl className="detail-stats">
                   <div className="detail-stat">
                     <dt>
-                      {selectedArea.properties.kind === "outside"
-                        ? "駅圏外の住宅地中央値"
-                        : "住宅地中央値"}
+                      {selectedArea.properties.tradeCount > 0
+                        ? "参考中央値"
+                        : selectedArea.properties.kind === "outside"
+                          ? "駅圏外の住宅地中央値"
+                          : "住宅地中央値"}
                     </dt>
                     <dd>
-                      {selectedArea.properties.median === null
+                      {selectedArea.properties.displayMedian === null
                         ? selectedArea.properties.kind === "outside"
                           ? "駅圏外の住宅地データなし"
                           : "住宅地データなし"
-                        : formatYen(selectedArea.properties.median)}
+                        : formatYen(selectedArea.properties.displayMedian)}
                     </dd>
                   </div>
                   <div className="detail-stat">
-                    <dt>地点数</dt>
-                    <dd>{pointCountLabel(selectedArea.properties)}</dd>
+                    <dt>{selectedArea.properties.tradeCount > 0 ? "内訳" : "地点数"}</dt>
+                    <dd>
+                      {selectedArea.properties.tradeCount > 0
+                        ? selectedArea.properties.count === 0
+                          ? `公示・基準地なし・取引${selectedArea.properties.tradeCount}件`
+                          : `公示${selectedArea.properties.l01Count}地点・基準地${selectedArea.properties.l02Count}地点・取引${selectedArea.properties.tradeCount}件`
+                        : pointCountLabel(selectedArea.properties)}
+                    </dd>
                   </div>
                 </dl>
-                {selectedArea.properties.count > 0 && selectedArea.properties.count <= 2 && (
-                  <p className="detail-note">少数地点の参考値です。</p>
+                {selectedArea.properties.tradeCount > 0 && (
+                  <>
+                    <p className="detail-note">
+                      {selectedArea.properties.count === 0
+                        ? "公示・基準地のみ: なし"
+                        : `公示・基準地のみ: ${formatYen(selectedArea.properties.median!)}`}
+                    </p>
+                    <p className="detail-note">
+                      公的地点が少ないため、{tradePeriodLabel(selectedArea.properties)}
+                      の住宅地の土地取引（宅地・土地）を含めた参考値です。
+                      {tradeAdjustmentLabel(selectedArea.properties)}
+                      。取引の位置は町名の代表点による近似で、取引は点表示されません。
+                    </p>
+                  </>
                 )}
-                {selectedArea.properties.count === 0 && (
+                {selectedArea.properties.tradeCount === 0 &&
+                  selectedArea.properties.count > 0 &&
+                  selectedArea.properties.count <= 2 && (
+                    <p className="detail-note">少数地点の参考値です。</p>
+                  )}
+                {selectedArea.properties.displayCount === 0 && (
                   <p className="detail-note">
                     {selectedArea.properties.kind === "outside"
                       ? "この市区町村の駅圏外には、2026年の住宅地データはありません。"
@@ -665,7 +703,7 @@ export function LandPriceMap() {
                 ) : (
                   <div className="point-list-wrap">
                     <div className="point-list-head">
-                      <p className="point-list-title">地点</p>
+                      <p className="point-list-title">公示・基準地</p>
                       <p className="point-list-note">
                         {pointsState === "loading"
                           ? "読み込み中…"
@@ -787,11 +825,15 @@ export function LandPriceMap() {
                         </span>
                         <span className="area-item-meta">
                           <span className="area-item-price">
-                            {a.properties.median === null
+                            {a.properties.displayMedian === null
                               ? "データなし"
-                              : formatYen(a.properties.median)}
+                              : formatYen(a.properties.displayMedian)}
                           </span>
-                          <span className="area-item-count">{a.properties.count}件</span>
+                          <span className="area-item-count">
+                            {a.properties.tradeCount > 0
+                              ? `参考・${a.properties.displayCount}件`
+                              : `${a.properties.displayCount}件`}
+                          </span>
                         </span>
                       </button>
                     </li>

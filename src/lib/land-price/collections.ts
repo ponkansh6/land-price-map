@@ -37,6 +37,36 @@ function validAssignment(p: Record<string, unknown>): boolean {
   );
 }
 
+const positive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+/** Plan 05 §6.1 delivery contract for display stats. */
+function validDisplayStats(p: Record<string, unknown>): boolean {
+  if (!count(p.displayCount) || !count(p.tradeCount)) return false;
+  if (p.tradeCount === 0) {
+    return (
+      p.displayCount === p.count &&
+      p.displayMedian === p.median &&
+      p.tradeWindowQuarters === 0 &&
+      p.tradeEnd === "" &&
+      p.tradeAdjustment === "none"
+    );
+  }
+  return (
+    p.kind === "station" &&
+    typeof p.count === "number" &&
+    p.count <= 2 &&
+    p.displayCount === p.count + p.tradeCount &&
+    p.displayCount >= 3 &&
+    positive(p.displayMedian) &&
+    (p.tradeWindowQuarters === 12 || p.tradeWindowQuarters === 20) &&
+    typeof p.tradeEnd === "string" &&
+    /^\d{4}Q[1-4]$/.test(p.tradeEnd) &&
+    (p.tradeAdjustment === "raw" ||
+      p.tradeAdjustment === "time" ||
+      p.tradeAdjustment === "time-level")
+  );
+}
+
 export function isAreasCollection(value: unknown): value is Collection<AreaFeature> {
   if (!collection(value) || !value.features.length) return false;
   const ids = new Set<string>();
@@ -64,6 +94,7 @@ export function isAreasCollection(value: unknown): value is Collection<AreaFeatu
         : typeof p.median !== "number" || !Number.isFinite(p.median) || p.median <= 0
     )
       return false;
+    if (!validDisplayStats(p)) return false;
     if (p.kind === "station") {
       if (
         f.geometry.type !== "Polygon" ||

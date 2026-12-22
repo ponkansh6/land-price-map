@@ -42,9 +42,9 @@ function stepExpression(field: string): unknown[] {
 export function areaFillColorExpression(): unknown[] {
   return [
     "case",
-    ["any", ["==", ["get", "count"], 0], ["==", ["get", "median"], null]],
+    ["any", ["==", ["get", "displayCount"], 0], ["==", ["get", "displayMedian"], null]],
     NO_DATA_COLOR,
-    stepExpression("median"),
+    stepExpression("displayMedian"),
   ];
 }
 

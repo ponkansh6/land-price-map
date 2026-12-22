@@ -21,6 +21,7 @@ import { rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
 import { buildZones } from "../src/lib/land-price/jr-zones.ts";
 import { parseMunicipalities } from "../src/lib/land-price/municipalities.ts";
 import { JR_STATION_LIMIT } from "../src/lib/land-price/schema.ts";
+import { applySupplement, loadTradeInputs, runSupplement } from "./trade-data.ts";
 
 const ROOT = process.cwd();
 const DATA_DIR = path.join(ROOT, ".data");
@@ -202,6 +203,45 @@ async function main(): Promise<void> {
   );
   console.log(`[municipalities] count=${municipalities.length}`);
   const zones = buildZones(ranked.stations, municipalities, deduped.points);
+
+  // Plan 05: supplement sparse station areas with land trades. Original
+  // public stats and point assignments are not modified.
+  const tradeInputs = await loadTradeInputs(ROOT);
+  const supplement = await runSupplement({
+    root: ROOT,
+    stations: ranked.stations,
+    municipalities,
+    points: zones.points,
+    inputs: tradeInputs,
+  });
+  applySupplement(zones.areas, supplement);
+  const supplemented = zones.areas.filter(
+    (a) => a.properties.kind === "station" && a.properties.tradeCount > 0,
+  );
+  console.log(
+    `[trades] rows=${tradeInputs.totalRows} eligible=${tradeInputs.trades.length} ` +
+      `assigned=${supplement.assignedCount} outsideZone=${supplement.outsideZone} ` +
+      `unassigned=${Object.values(supplement.unassignedByPrefecture).reduce((a, b) => a + b, 0)}`,
+  );
+  console.log(`[trades] excluded=${JSON.stringify(tradeInputs.excluded)}`);
+  console.log(
+    `[trades] adjustment12=${supplement.adjustment12} adjustment20=${supplement.adjustment20} ` +
+      `supplementedStations=${supplemented.length} factorMissingAdopted=${supplement.factorMissingAdopted}`,
+  );
+  for (const area of supplemented) {
+    const p = area.properties;
+    if (p.displayCount !== p.count + p.tradeCount || p.displayCount < 3) {
+      throw new Error(`補完後の件数が不正です: ${p.areaId}`);
+    }
+    const result = supplement.byStation.get(p.kind === "station" ? p.stationId : "")!;
+    const recomputed = median([
+      ...zones.points.filter((pt) => pt.areaId === p.areaId).map((pt) => pt.price),
+      ...result.adopted.map((t) => t.price),
+    ]);
+    if (recomputed !== p.displayMedian) {
+      throw new Error(`補完後の中央値が再計算と一致しません: ${p.areaId}`);
+    }
+  }
   console.log(
     `[zones] areas=${zones.areas.length} stationPoints=${zones.stationCount} outsidePoints=${zones.outsideCount}`,
   );
