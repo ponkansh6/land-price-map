@@ -1,0 +1,14 @@
+body {
+  margin: 0;
+  color: #173d36;
+  background: #f6f8f4;
+  font-family: system-ui, sans-serif;
+}
+main {
+  padding: 12vh 8vw;
+}
+h1 {
+  border-inline-start: 0.15em solid #188467;
+  padding-inline-start: 0.45em;
+  font-size: clamp(2rem, 5vw, 4rem);
+}

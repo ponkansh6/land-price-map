@@ -1,0 +1,35 @@
+{
+  "name": "land-price-map",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start",
+    "lint": "oxlint --nextjs-plugin --react-plugin --deny-warnings src next.config.ts",
+    "format": "oxfmt --write src next.config.ts package.json tsconfig.json README.md",
+    "format:check": "oxfmt --check src next.config.ts package.json tsconfig.json README.md",
+    "type-check": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "pnpm run format:check && pnpm run lint && pnpm run type-check && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "next": "^16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "oxfmt": "^0.63.0",
+    "oxlint": "^1.78.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=24.22.1 <25"
+  },
+  "packageManager": "pnpm@11.9.0"
+}
