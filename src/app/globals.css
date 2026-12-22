@@ -1116,3 +1116,13 @@ select {
     scroll-behavior: auto !important;
   }
 }
+
+.area-kind-switch {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+.area-kind-switch .btn.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}

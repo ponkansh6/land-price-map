@@ -47,9 +47,20 @@ export function buildMapStyle(): Record<string, unknown> {
         paint: { "raster-opacity": 0.9, "raster-saturation": -0.15 },
       },
       {
-        id: "areas-fill",
+        id: "outside-fill",
         type: "fill",
         source: "areas",
+        filter: ["==", ["get", "kind"], "outside"],
+        paint: {
+          "fill-color": areaFillColorExpression(),
+          "fill-opacity": 0.68,
+        },
+      },
+      {
+        id: "station-fill",
+        type: "fill",
+        source: "areas",
+        filter: ["==", ["get", "kind"], "station"],
         paint: {
           "fill-color": areaFillColorExpression(),
           "fill-opacity": 0.68,

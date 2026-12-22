@@ -170,14 +170,23 @@ describe("median", () => {
 });
 
 describe("buildPointsGeoJson", () => {
-  test("schemaVersionと出典・評価日・駅割当を含む", () => {
+  test("schemaVersion 4とkind/areaId、駅フィールドは駅圏内のみ", () => {
     const points = [point({}), l02Point({ id: "L02:01101-000-009" })];
     const assignments = new Map([
-      [points[0].id, { stationId: "003700", stationName: "新宿" }],
-      [points[1].id, { stationId: "003700", stationName: "新宿" }],
+      [
+        points[0].id,
+        {
+          kind: "station" as const,
+          areaId: "station:003700",
+          stationId: "003700",
+          stationName: "新宿",
+        },
+      ],
+      [points[1].id, { kind: "outside" as const, areaId: "outside:01101", code: "01101" }],
     ]);
     const geojson = buildPointsGeoJson(points, assignments);
-    expect(geojson.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(4);
+    expect(geojson.schemaVersion).toBe(4);
     expect(geojson.features[0]?.properties).toEqual({
       id: "L01:01101-000-001",
       code: "01101",
@@ -185,10 +194,21 @@ describe("buildPointsGeoJson", () => {
       price: 100000,
       source: "L01",
       valuationDate: "2026-01-01",
+      kind: "station",
+      areaId: "station:003700",
       stationId: "003700",
       stationName: "新宿",
     });
-    expect(geojson.features[1]?.properties.source).toBe("L02");
-    expect(geojson.features[1]?.properties.valuationDate).toBe("2026-07-01");
+    expect(geojson.features[1]?.properties).toMatchObject({
+      source: "L02",
+      valuationDate: "2026-07-01",
+      kind: "outside",
+      areaId: "outside:01101",
+    });
+    expect(geojson.features[1]?.properties).not.toHaveProperty("stationId");
+  });
+
+  test("割当のない地点は失敗する", () => {
+    expect(() => buildPointsGeoJson([point({})], new Map())).toThrow();
   });
 });

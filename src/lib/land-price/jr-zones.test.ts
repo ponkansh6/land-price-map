@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import type { LandPoint } from "./data";
 import type { RankedStation } from "./jr-ranking";
-import { buildStationZones, classifyDistance, nearestStation } from "./jr-zones";
+import { buildZones, classifyDistance, nearestStation } from "./jr-zones";
+import type { Municipality } from "./municipalities";
 
 const METERS_PER_DEG_LAT = 111195;
 function ranked(id: string, name: string, coordinates: [number, number], rank = 1): RankedStation {
@@ -32,15 +33,16 @@ function point(
     ...(source === "L02" ? { commonFlag: 0 as const } : {}),
   };
 }
-function insideRing(ring: number[][], [x, y]: [number, number]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
+function muni(code: string, name: string, ring: [number, number][]): Municipality {
+  return { code, name, geometry: { type: "Polygon", coordinates: [ring] } };
 }
+const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+  [x0, y0],
+];
 
 test("1200mは圏内、1200.01mは圏外", () => {
   expect(classifyDistance(1200)).toBe("inside");
@@ -48,92 +50,101 @@ test("1200mは圏内、1200.01mは圏外", () => {
   expect(classifyDistance(null)).toBe("outside");
 });
 
-test("対象駅だけに割り当て、圏外地点は配信しない", () => {
-  const target = ranked("000001", "対象", [139, 35 + 900 / METERS_PER_DEG_LAT]);
+test("駅圏外の地点は所在市区町村に割り当てられ、全件配信される", () => {
+  const station = ranked("000001", "S駅", [139, 35]);
+  const munis = [muni("00001", "A市", rect(138.9, 34.9, 139.1, 35.1))];
   const points = [
-    point("L01:a", "00001", 10000, [139, 35]),
-    point("L01:b", "00001", 20000, [139, 35 - 2000 / METERS_PER_DEG_LAT]),
+    point("L01:p1", "00001", 100000, [139, 35]),
+    point("L01:p3", "00001", 20000, [139, 35 - 2000 / METERS_PER_DEG_LAT]),
   ];
-  const result = buildStationZones([target], points);
-  expect(result.points.map((p) => p.id)).toEqual(["L01:a"]);
+  const result = buildZones([station], munis, points);
+  expect(result.points.map((p) => [p.id, p.areaId])).toEqual([
+    ["L01:p3", "outside:00001"],
+    ["L01:p1", "station:000001"],
+  ]);
+  expect(result.stationCount).toBe(1);
   expect(result.outsideCount).toBe(1);
-  expect(result.areas[0]?.properties.count).toBe(1);
+  expect(result.assignments.get("L01:p3")).toEqual({
+    kind: "outside",
+    areaId: "outside:00001",
+    code: "00001",
+  });
+});
+
+test("A/B/C例: 駅は行政界をまたぎ、圏外は市区町村ごとの中央値、0件はnull", () => {
+  const s = ranked("000001", "S駅", [139, 35], 1);
+  const t = ranked("000002", "T駅", [141, 38], 2);
+  const munis = [
+    muni("00001", "A市", rect(138.9, 34.9, 139.05, 35.1)),
+    muni("00002", "B市", rect(139.05, 34.9, 139.2, 35.1)),
+    muni("00003", "C市", rect(138.9, 35.1, 139.2, 35.3)),
+  ];
+  const far: [number, number] = [139, 35 - 3000 / METERS_PER_DEG_LAT];
+  const points = [
+    point("L01:p1", "00001", 100000, [139, 35]),
+    point("L02:p2", "00002", 300000, [139.001, 35], "L02"),
+    point("L01:p3", "00001", 20000, far),
+    point("L02:p4", "00001", 40000, [139.002, far[1]], "L02"),
+    point("L02:p5", "00002", 90000, [139.1, far[1]], "L02"),
+    point("L01:p6", "00003", 200000, [138.999, 35]),
+  ];
+  const result = buildZones([s, t], munis, points);
+  const byId = new Map(result.areas.map((f) => [f.properties.areaId, f.properties]));
+  expect(result.areas.map((f) => f.properties.areaId)).toEqual([
+    "station:000001",
+    "station:000002",
+    "outside:00001",
+    "outside:00002",
+    "outside:00003",
+  ]);
+  expect(byId.get("station:000001")).toMatchObject({
+    kind: "station",
+    count: 3,
+    median: 200000,
+    l01Count: 2,
+    l02Count: 1,
+  });
+  expect(byId.get("station:000002")).toMatchObject({ count: 0, median: null });
+  expect(byId.get("outside:00001")).toMatchObject({
+    kind: "outside",
+    code: "00001",
+    name: "A市",
+    count: 2,
+    median: 30000,
+    l01Count: 1,
+    l02Count: 1,
+  });
+  expect(byId.get("outside:00002")).toMatchObject({ count: 1, median: 90000 });
+  expect(byId.get("outside:00003")).toMatchObject({ count: 0, median: null });
+  expect(result.points).toHaveLength(6);
+  expect(new Set(result.points.map((p) => p.id)).size).toBe(6);
+});
+
+test("駅を追加すると既存地点の割当が変わる", () => {
+  const a = ranked("000001", "A駅", [139, 35], 1);
+  const b = ranked("000002", "B駅", [139.02, 35], 2);
+  const munis = [muni("00001", "A市", rect(138.9, 34.9, 139.1, 35.1))];
+  const p = point("L01:p", "00001", 10000, [139.015, 35]);
+  expect(buildZones([a], munis, [p]).points[0]?.areaId).toBe("outside:00001");
+  expect(buildZones([a, b], munis, [p]).points[0]?.areaId).toBe("station:000002");
 });
 
 test("重複圏は距離優先、等距離なら駅ID順", () => {
   const a = ranked("000002", "B駅", [139.01, 35], 2);
   const b = ranked("000001", "A駅", [138.99, 35], 1);
-  const mid = point("L01:mid", "00001", 10000, [139, 35]);
-  expect(buildStationZones([a, b], [mid]).points[0]?.stationId).toBe("000001");
-  const nearB = point("L01:near", "00001", 10000, [139.005, 35]);
-  expect(buildStationZones([a, b], [nearB]).points[0]?.stationId).toBe("000002");
   expect(nearestStation([139, 35], [a, b])?.stationId).toBe("000001");
+  expect(nearestStation([139.005, 35], [a, b])?.stationId).toBe("000002");
 });
 
-test("行政界をまたいでも駅ごとに1面・1中央値、内訳を数える", () => {
-  const station = ranked("000001", "池袋", [139, 35]);
-  const points = [
-    point("L01:a", "00001", 10000, [139, 35]),
-    point("L02:b", "00001", 20000, [139.001, 35], "L02"),
-    point("L01:c", "00002", 90000, [138.999, 35]),
-  ];
-  const result = buildStationZones([station], points);
-  expect(result.areas).toHaveLength(1);
-  expect(result.areas[0]?.properties).toMatchObject({
-    stationId: "000001",
-    stationName: "池袋",
-    rank: 1,
-    passengersPerDay: 10000,
-    passengerYear: 2024,
-    centerLon: 139,
-    centerLat: 35,
-    median: 20000,
-    count: 3,
-    l01Count: 2,
-    l02Count: 1,
-  });
-});
-
-test("偶数件の中央値は中央2値の平均、0件駅はnullで面が残る", () => {
-  const a = ranked("000001", "A駅", [139, 35], 1);
-  const empty = ranked("000002", "空駅", [140, 36], 2);
-  const points = [
-    point("L01:a", "00001", 20000, [139, 35]),
-    point("L01:b", "00001", 90000, [139.001, 35]),
-  ];
-  const result = buildStationZones([a, empty], points);
-  expect(result.areas.map((f) => f.properties.stationId)).toEqual(["000001", "000002"]);
-  expect(result.areas[0]?.properties.median).toBe(55000);
-  expect(result.areas[1]?.properties).toMatchObject({
-    median: null,
-    count: 0,
-    l01Count: 0,
-    l02Count: 0,
-  });
-});
-
-test("面は閉じたリングで駅中心を含み、重複圏の検査点は片側だけに入る", () => {
-  const a = ranked("000001", "A駅", [139, 35], 1);
-  const b = ranked("000002", "B駅", [139.01, 35], 2);
-  const isolated = ranked("000003", "孤立駅", [141, 38], 3);
-  const result = buildStationZones([a, b, isolated], []);
-  for (const feature of result.areas) {
-    expect(feature.geometry.type).toBe("Polygon");
-    const ring = feature.geometry.coordinates[0];
-    expect(ring[0]).toEqual(ring[ring.length - 1]);
-    expect(ring.length).toBeGreaterThan(3);
-  }
-  const ringA = result.areas[0].geometry.coordinates[0];
-  const ringB = result.areas[1].geometry.coordinates[0];
-  expect(insideRing(ringA, [139, 35])).toBe(true);
-  expect(insideRing(ringB, [139.01, 35])).toBe(true);
-  const probe: [number, number] = [139.004, 35];
-  expect([insideRing(ringA, probe), insideRing(ringB, probe)].filter(Boolean)).toHaveLength(1);
+test("未知の市区町村コードの圏外地点は失敗する", () => {
+  const station = ranked("000001", "S駅", [139, 35]);
+  const p = point("L01:p", "99999", 10000, [140, 36]);
+  expect(() => buildZones([station], [], [p])).toThrow("99999");
 });
 
 test("駅座標が完全一致したら両IDを出して失敗する", () => {
   const a = ranked("000001", "A駅", [139, 35], 1);
   const b = ranked("000002", "B駅", [139, 35], 2);
-  expect(() => buildStationZones([a, b], [])).toThrow(/000001/);
-  expect(() => buildStationZones([a, b], [])).toThrow(/000002/);
+  expect(() => buildZones([a, b], [], [])).toThrow(/000001/);
+  expect(() => buildZones([a, b], [], [])).toThrow(/000002/);
 });

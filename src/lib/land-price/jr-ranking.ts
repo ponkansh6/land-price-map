@@ -1,4 +1,5 @@
 import type { Station } from "./jr-stations.ts";
+import { JR_STATION_LIMIT } from "./schema.ts";
 
 export type RankedStation = Station & {
   rank: number;
@@ -35,7 +36,11 @@ function isSafeNonNegativeInt(value: unknown): value is number {
   );
 }
 
-export function rankJrStations(input: unknown, stations: Station[], limit = 500): RankResult {
+export function rankJrStations(
+  input: unknown,
+  stations: Station[],
+  limit = JR_STATION_LIMIT,
+): RankResult {
   if (!isRecord(input) || input.type !== "FeatureCollection" || !Array.isArray(input.features)) {
     throw new Error("不正な乗降客数データ: FeatureCollectionではない");
   }

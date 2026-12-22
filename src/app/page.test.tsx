@@ -5,7 +5,7 @@ import Home from "./page";
 test("トップページをサーバー側で描画できる", () => {
   const html = renderToStaticMarkup(<Home />);
   expect(html).toContain("<h1>地価マップ</h1>");
-  expect(html).toContain("JR乗降客数上位500駅");
+  expect(html).toContain("JR乗降客数上位800駅");
   expect(html).not.toContain("地価データを地図で表示します。");
 });
 
@@ -19,4 +19,7 @@ test("出典と加工内容が読める", () => {
   expect(html).toContain("公示1月1日");
   expect(html).toContain("基準地7月1日");
   expect(html).toContain("中央値");
+  expect(html).toContain("駅圏外");
+  expect(html).toContain("市区町村");
+  expect(html).toContain("N03");
 });

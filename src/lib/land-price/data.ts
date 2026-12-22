@@ -1,7 +1,9 @@
 import distance from "@turf/distance";
 import type { FeatureCollection, Point } from "geojson";
 
-export const SCHEMA_VERSION = 3;
+import { SCHEMA_VERSION, type Assignment } from "./schema.ts";
+
+export { SCHEMA_VERSION };
 
 export type LandSource = "L01" | "L02";
 export type ValuationDate = "2026-01-01" | "2026-07-01";
@@ -24,8 +26,10 @@ export type PointProperties = {
   price: number;
   source: LandSource;
   valuationDate: ValuationDate;
-  stationId: string | null;
-  stationName: string | null;
+  kind: "station" | "outside";
+  areaId: string;
+  stationId?: string;
+  stationName?: string;
 };
 
 type UnknownRecord = Record<string, unknown>;
@@ -313,17 +317,17 @@ export function median(values: number[]): number | null {
 
 export function buildPointsGeoJson(
   points: LandPoint[],
-  assignments: Map<string, { stationId: string; stationName: string }>,
+  assignments: Map<string, Assignment>,
 ): FeatureCollection<Point, PointProperties> & { schemaVersion: number } {
   return {
     type: "FeatureCollection",
     schemaVersion: SCHEMA_VERSION,
     features: points.map((point) => {
       const a = assignments.get(point.id);
-      if (!a) throw new Error(`地点の駅割当がありません: ${point.id}`);
+      if (!a) throw new Error(`地点の所属がありません: ${point.id}`);
       return {
-        type: "Feature",
-        geometry: { type: "Point", coordinates: point.coordinates },
+        type: "Feature" as const,
+        geometry: { type: "Point" as const, coordinates: point.coordinates },
         properties: {
           id: point.id,
           code: point.code,
@@ -331,8 +335,9 @@ export function buildPointsGeoJson(
           price: point.price,
           source: point.source,
           valuationDate: point.valuationDate,
-          stationId: a.stationId,
-          stationName: a.stationName,
+          kind: a.kind,
+          areaId: a.areaId,
+          ...(a.kind === "station" ? { stationId: a.stationId, stationName: a.stationName } : {}),
         },
       };
     }),

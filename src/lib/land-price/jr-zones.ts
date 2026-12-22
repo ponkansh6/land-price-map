@@ -1,11 +1,15 @@
 import distance from "@turf/distance";
-import type { Feature, Polygon } from "geojson";
-import type { LandPoint } from "./data.ts";
+import type { Feature, MultiPolygon, Polygon } from "geojson";
+import { median, type LandPoint } from "./data.ts";
 import type { RankedStation } from "./jr-ranking.ts";
+import { cutMunicipalities, type Municipality } from "./municipalities.ts";
+import { outsideAreaId, stationAreaId, type Assignment, type Stats } from "./schema.ts";
 
 export const WALK_RADIUS_METERS = 1200;
 
-export type ZoneProperties = {
+export type StationAreaProperties = Stats & {
+  kind: "station";
+  areaId: string;
   stationId: string;
   stationName: string;
   rank: number;
@@ -13,13 +17,23 @@ export type ZoneProperties = {
   passengerYear: 2024;
   centerLon: number;
   centerLat: number;
-  median: number | null;
-  count: number;
-  l01Count: number;
-  l02Count: number;
 };
-
-export type StationAreaFeature = Feature<Polygon, ZoneProperties>;
+export type OutsideAreaProperties = Stats & {
+  kind: "outside";
+  areaId: string;
+  code: string;
+  name: string;
+};
+export type AreaProperties = StationAreaProperties | OutsideAreaProperties;
+export type StationAreaFeature = Feature<Polygon, StationAreaProperties>;
+export type OutsideAreaFeature = Feature<Polygon | MultiPolygon, OutsideAreaProperties>;
+export type AreaFeature = StationAreaFeature | OutsideAreaFeature;
+export type AssignedPoint = LandPoint & {
+  kind: "station" | "outside";
+  areaId: string;
+  stationId?: string;
+  stationName?: string;
+};
 
 export function classifyDistance(d: number | null): "inside" | "outside" {
   return d !== null && d <= WALK_RADIUS_METERS ? "inside" : "outside";
@@ -45,6 +59,15 @@ export function nearestStation(
     }
   }
   return best?.station ?? null;
+}
+
+function summarize(points: LandPoint[]): Stats {
+  return {
+    median: median(points.map((p) => p.price)),
+    count: points.length,
+    l01Count: points.filter((p) => p.source === "L01").length,
+    l02Count: points.filter((p) => p.source === "L02").length,
+  };
 }
 
 type Ring = [number, number][];
@@ -112,16 +135,61 @@ function closeRing(ring: [number, number][]): Ring {
   return [...ring, [first[0], first[1]]];
 }
 
-export function buildStationZones(
+function stationPolygon(station: RankedStation, all: RankedStation[]): Polygon {
+  const [lon0, lat0] = station.coordinates;
+  const center = project(lon0, lat0, lon0, lat0);
+  let cell: [number, number][] = [];
+  for (let i = 0; i < 24; i++) {
+    const a = (i * Math.PI * 2) / 24;
+    cell.push([
+      center[0] + WALK_RADIUS_METERS * Math.cos(a),
+      center[1] + WALK_RADIUS_METERS * Math.sin(a),
+    ]);
+  }
+  for (const other of all) {
+    if (other.stationId === station.stationId) continue;
+    const rough = distance(station.coordinates, other.coordinates, { units: "meters" });
+    if (rough > WALK_RADIUS_METERS * 2.5) continue;
+    const q = project(other.coordinates[0], other.coordinates[1], lon0, lat0);
+    const dx = q[0] - center[0];
+    const dy = q[1] - center[1];
+    if (dx === 0 && dy === 0) continue;
+    const c = (q[0] * q[0] + q[1] * q[1] - center[0] * center[0] - center[1] * center[1]) / 2;
+    cell = clipHalfPlane(cell, dx, dy, c);
+    if (cell.length < 3) break;
+  }
+  const ring = closeRing(cell);
+  if (ring.length < 4) throw new Error(`駅圏ポリゴンが不正です: ${station.stationId}`);
+  if (!pointInRing(center, ring))
+    throw new Error(`駅中心が駅圏ポリゴン外です: ${station.stationId}`);
+  if (ringArea(ring) <= 0) throw new Error(`駅圏ポリゴンの面積が0です: ${station.stationId}`);
+  const outRing = ring.map(([x, y]) => unproject(x, y, lon0, lat0)) as Ring;
+  for (const [lon, lat] of outRing) {
+    if (
+      !Number.isFinite(lon) ||
+      !Number.isFinite(lat) ||
+      lon < 122 ||
+      lon > 154 ||
+      lat < 20 ||
+      lat > 46
+    ) {
+      throw new Error(`駅圏ポリゴン座標が範囲外です: ${station.stationId}`);
+    }
+  }
+  return { type: "Polygon", coordinates: [outRing] };
+}
+
+export function buildZones(
   rankedStations: RankedStation[],
+  municipalities: Municipality[],
   points: LandPoint[],
 ): {
-  areas: StationAreaFeature[];
-  points: (LandPoint & { stationId: string; stationName: string })[];
-  assignments: Map<string, { stationId: string; stationName: string }>;
+  areas: AreaFeature[];
+  points: AssignedPoint[];
+  assignments: Map<string, Assignment>;
+  stationCount: number;
   outsideCount: number;
 } {
-  // validate duplicate coordinates
   for (let i = 0; i < rankedStations.length; i++) {
     for (let j = i + 1; j < rankedStations.length; j++) {
       const a = rankedStations[i];
@@ -133,124 +201,81 @@ export function buildStationZones(
       }
     }
   }
-
-  // assign points to nearest ranked station
-  const assignments = new Map<string, { stationId: string; stationName: string }>();
+  const muniCodes = new Set(municipalities.map((m) => m.code));
   const grouped = new Map<string, LandPoint[]>();
-  for (const s of rankedStations) grouped.set(s.stationId, []);
+  for (const s of rankedStations) grouped.set(stationAreaId(s.stationId), []);
+  for (const m of municipalities) grouped.set(outsideAreaId(m.code), []);
+  const assignments = new Map<string, Assignment>();
+  const assigned: AssignedPoint[] = [];
+  let stationCount = 0;
   let outsideCount = 0;
-  const assignedPoints: (LandPoint & { stationId: string; stationName: string })[] = [];
-
   for (const point of points) {
+    if (assignments.has(point.id)) throw new Error(`地点IDが重複しています: ${point.id}`);
     const station = nearestStation(point.coordinates, rankedStations);
-    if (!station) {
-      outsideCount++;
-      continue;
-    }
-    const info = { stationId: station.stationId, stationName: station.stationName };
-    assignments.set(point.id, info);
-    grouped.get(station.stationId)!.push(point);
-    assignedPoints.push({ ...point, ...info });
-  }
-
-  assignedPoints.sort(
-    (a, b) => a.stationId.localeCompare(b.stationId, "en") || a.id.localeCompare(b.id, "en"),
-  );
-
-  // build polygons in rank order
-  const areas: StationAreaFeature[] = rankedStations.map((station) => {
-    const pts = grouped.get(station.stationId) ?? [];
-    const prices = pts.map((p) => p.price).sort((a, b) => a - b);
-    const med =
-      prices.length === 0
-        ? null
-        : prices.length % 2 === 1
-          ? prices[(prices.length / 2) | 0]
-          : (prices[prices.length / 2 - 1] + prices[prices.length / 2]) / 2;
-    const l01Count = pts.filter((p) => p.source === "L01").length;
-    const l02Count = pts.filter((p) => p.source === "L02").length;
-
-    const [lon0, lat0] = station.coordinates;
-    const center = project(lon0, lat0, lon0, lat0);
-    // initial circle
-    let cell: [number, number][] = [];
-    for (let i = 0; i < 24; i++) {
-      const a = (i * Math.PI * 2) / 24;
-      cell.push([
-        center[0] + WALK_RADIUS_METERS * Math.cos(a),
-        center[1] + WALK_RADIUS_METERS * Math.sin(a),
-      ]);
-    }
-
-    for (const other of rankedStations) {
-      if (other.stationId === station.stationId) continue;
-      // quick distance skip
-      const rough = distance(station.coordinates, other.coordinates, { units: "meters" });
-      if (rough > WALK_RADIUS_METERS * 2.5) continue;
-      const q = project(other.coordinates[0], other.coordinates[1], lon0, lat0);
-      const dx = q[0] - center[0];
-      const dy = q[1] - center[1];
-      if (dx === 0 && dy === 0) continue; // should have been caught
-      const c = (q[0] * q[0] + q[1] * q[1] - center[0] * center[0] - center[1] * center[1]) / 2;
-      cell = clipHalfPlane(cell, dx, dy, c);
-      if (cell.length < 3) break;
-    }
-
-    const ring = closeRing(cell);
-    if (ring.length < 4) {
-      throw new Error(`駅圏ポリゴンが不正です: ${station.stationId} (${station.stationName})`);
-    }
-    // validate center inside
-    if (!pointInRing(center, ring)) {
-      throw new Error(`駅中心が駅圏ポリゴン外です: ${station.stationId} (${station.stationName})`);
-    }
-    // validate area
-    if (ringArea(ring) <= 0) {
-      throw new Error(`駅圏ポリゴンの面積が0です: ${station.stationId} (${station.stationName})`);
-    }
-    // validate coords range
-    const outRing = ring.map(([x, y]) => unproject(x, y, lon0, lat0)) as Ring;
-    for (const [lon, lat] of outRing) {
-      if (
-        !Number.isFinite(lon) ||
-        !Number.isFinite(lat) ||
-        lon < 122 ||
-        lon > 154 ||
-        lat < 20 ||
-        lat > 46
-      ) {
-        throw new Error(
-          `駅圏ポリゴン座標が範囲外です: ${station.stationId} (${station.stationName})`,
-        );
-      }
-    }
-
-    return {
-      type: "Feature",
-      geometry: { type: "Polygon", coordinates: [outRing] },
-      properties: {
+    let assignment: Assignment;
+    if (station) {
+      assignment = {
+        kind: "station",
+        areaId: stationAreaId(station.stationId),
         stationId: station.stationId,
         stationName: station.stationName,
-        rank: station.rank,
-        passengersPerDay: station.passengersPerDay,
-        passengerYear: 2024,
-        centerLon: station.coordinates[0],
-        centerLat: station.coordinates[1],
-        median: med,
-        count: pts.length,
-        l01Count,
-        l02Count,
-      },
-    };
-  });
-
-  // ensure 500/expected count one-per-station
-  const ids = new Set<string>();
-  for (const a of areas) {
-    if (ids.has(a.properties.stationId))
-      throw new Error(`駅面が重複しています: ${a.properties.stationId}`);
-    ids.add(a.properties.stationId);
+      };
+      stationCount++;
+    } else {
+      if (!muniCodes.has(point.code)) {
+        throw new Error(`市区町村に結合できません: ${point.id} code=${point.code}`);
+      }
+      assignment = { kind: "outside", areaId: outsideAreaId(point.code), code: point.code };
+      outsideCount++;
+    }
+    assignments.set(point.id, assignment);
+    grouped.get(assignment.areaId)!.push(point);
+    assigned.push({
+      ...point,
+      kind: assignment.kind,
+      areaId: assignment.areaId,
+      ...(assignment.kind === "station"
+        ? { stationId: assignment.stationId, stationName: assignment.stationName }
+        : {}),
+    });
   }
-
-  return { areas, points: assignedPoints, assignments, outsideCount };
+  assigned.sort((a, b) => a.areaId.localeCompare(b.areaId, "en") || a.id.localeCompare(b.id, "en"));
+  const stationAreas: StationAreaFeature[] = rankedStations.map((station) => ({
+    type: "Feature",
+    geometry: stationPolygon(station, rankedStations),
+    properties: {
+      kind: "station",
+      areaId: stationAreaId(station.stationId),
+      stationId: station.stationId,
+      stationName: station.stationName,
+      rank: station.rank,
+      passengersPerDay: station.passengersPerDay,
+      passengerYear: 2024,
+      centerLon: station.coordinates[0],
+      centerLat: station.coordinates[1],
+      ...summarize(grouped.get(stationAreaId(station.stationId)) ?? []),
+    },
+  }));
+  const cut = cutMunicipalities(
+    municipalities,
+    stationAreas.map((f) => ({ stationId: f.properties.stationId, geometry: f.geometry })),
+  );
+  const outsideAreas: OutsideAreaFeature[] = cut.map((muni) => ({
+    type: "Feature",
+    geometry: muni.geometry,
+    properties: {
+      kind: "outside",
+      areaId: outsideAreaId(muni.code),
+      code: muni.code,
+      name: muni.name,
+      ...summarize(grouped.get(outsideAreaId(muni.code)) ?? []),
+    },
+  }));
+  return {
+    areas: [...stationAreas, ...outsideAreas],
+    points: assigned,
+    assignments,
+    stationCount,
+    outsideCount,
+  };
 }

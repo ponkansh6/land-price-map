@@ -6,7 +6,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "地価マップ",
   description:
-    "JR乗降客数上位500駅の徒歩15分相当圏で、2026年の住宅地価（公示・都道府県地価調査）を表示します。",
+    "JR乗降客数上位800駅と駅圏外の市区町村の徒歩15分相当圏で、2026年の住宅地価（公示・都道府県地価調査）を表示します。",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -29,8 +29,10 @@
     "@types/node": "^24",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "mapshaper": "0.8.24",
     "oxfmt": "^0.63.0",
     "oxlint": "^1.78.0",
+    "polygon-clipping": "0.15.7",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   },
