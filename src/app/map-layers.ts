@@ -25,7 +25,6 @@ export function buildMapStyle(): Record<string, unknown> {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
       },
-      outlines: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       points: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -51,29 +50,18 @@ export function buildMapStyle(): Record<string, unknown> {
         id: "areas-fill",
         type: "fill",
         source: "areas",
-        filter: ["==", ["get", "zone"], "outside"],
         paint: {
           "fill-color": areaFillColorExpression(),
-          "fill-opacity": 0.72,
-        },
-      },
-      {
-        id: "areas-fill-inside",
-        type: "fill",
-        source: "areas",
-        filter: ["==", ["get", "zone"], "inside"],
-        paint: {
-          "fill-color": areaFillColorExpression(),
-          "fill-opacity": 0.72,
+          "fill-opacity": 0.68,
         },
       },
       {
         id: "areas-outline",
         type: "line",
-        source: "outlines",
+        source: "areas",
         paint: {
           "line-color": "#5b6b66",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.6, 12, 1.2],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.7, 12, 1.4],
           "line-opacity": 0.9,
         },
       },

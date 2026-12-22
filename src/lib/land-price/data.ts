@@ -1,4 +1,10 @@
-import type { FeatureCollection, MultiPolygon, Point, Polygon } from "geojson";
+import distance from "@turf/distance";
+import type { FeatureCollection, Point } from "geojson";
+
+export const SCHEMA_VERSION = 3;
+
+export type LandSource = "L01" | "L02";
+export type ValuationDate = "2026-01-01" | "2026-07-01";
 
 export type LandPoint = {
   id: string;
@@ -6,18 +12,9 @@ export type LandPoint = {
   address: string;
   price: number;
   coordinates: [number, number];
-};
-
-export type AreaProperties = {
-  code: string;
-  name: string;
-  zone?: "inside" | "outside";
-  stationId?: string | null;
-  stationName?: string | null;
-  median: number | null;
-  count: number;
-  totalMedian?: number | null;
-  totalCount?: number;
+  source: LandSource;
+  valuationDate: ValuationDate;
+  commonFlag?: 0 | 1;
 };
 
 export type PointProperties = {
@@ -25,47 +22,108 @@ export type PointProperties = {
   code: string;
   address: string;
   price: number;
-  zone?: "inside" | "outside";
-  stationId?: string | null;
-  stationName?: string | null;
+  source: LandSource;
+  valuationDate: ValuationDate;
+  stationId: string | null;
+  stationName: string | null;
 };
 
-export function validateGeneratedData(codes: string[], unmatchedCodes: string[]): void {
-  if (codes.length === 0) throw new Error("住宅地データが空です");
-  if (unmatchedCodes.length > 0)
-    throw new Error(`行政区域に結合できません: ${unmatchedCodes.join(", ")}`);
-}
-
 type UnknownRecord = Record<string, unknown>;
-
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null;
 }
-
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
-
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
-
 function pushReason(reasons: Map<string, number>, reason: string): void {
   reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
 }
-
 function formatReasons(reasons: Map<string, number>): string {
   return [...reasons.entries()]
     .sort((a, b) => a[0].localeCompare(b[0], "ja"))
     .map(([reason, count]) => `${reason} ${count}件`)
     .join("、");
 }
+function throwReasons(reasons: Map<string, number>, label: string): void {
+  if (reasons.size === 0) return;
+  const total = [...reasons.values()].reduce((a, b) => a + b, 0);
+  throw new Error(`不正な${label} ${total}件: ${formatReasons(reasons)}`);
+}
+
+function parseCoordinates(
+  geometry: unknown,
+  reasons: Map<string, number>,
+): [number, number] | null {
+  if (!isRecord(geometry) || geometry.type !== "Point" || !Array.isArray(geometry.coordinates)) {
+    pushReason(reasons, "不正座標");
+    return null;
+  }
+  const [lon, lat] = geometry.coordinates;
+  if (
+    !isFiniteNumber(lon) ||
+    !isFiniteNumber(lat) ||
+    lon < 122 ||
+    lon > 154 ||
+    lat < 20 ||
+    lat > 46
+  ) {
+    pushReason(reasons, "不正座標");
+    return null;
+  }
+  return [lon, lat];
+}
+
+function validateCommonFields(args: {
+  code: unknown;
+  serial: unknown;
+  year: unknown;
+  price: unknown;
+  address: unknown;
+  reasons: Map<string, number>;
+}): { code: string; serial: string; address: string; price: number } | null {
+  const { code, serial, year, price, address, reasons } = args;
+  let invalid = false;
+  if (typeof code !== "string" || !/^\d{5}$/.test(code)) {
+    pushReason(reasons, "コード欠落");
+    invalid = true;
+  }
+  if (!isNonEmptyString(serial)) {
+    pushReason(reasons, "連番欠落");
+    invalid = true;
+  }
+  if (year !== 2026) {
+    pushReason(reasons, "不正年");
+    invalid = true;
+  }
+  if (!isFiniteNumber(price) || !Number.isInteger(price) || price <= 0) {
+    if (isFiniteNumber(price) && !Number.isInteger(price)) pushReason(reasons, "小数価格");
+    else if (isFiniteNumber(price) && price < 0) pushReason(reasons, "負価格");
+    else if (isFiniteNumber(price) && price === 0) pushReason(reasons, "非正価格");
+    else pushReason(reasons, "価格不正");
+    invalid = true;
+  } else {
+    // ok
+  }
+  if (!isNonEmptyString(address)) {
+    pushReason(reasons, "住所欠落");
+    invalid = true;
+  }
+  if (invalid) return null;
+  return {
+    code: code as string,
+    serial: (serial as string).trim(),
+    address: (address as string).trim(),
+    price: price as number,
+  };
+}
 
 export function extractResidentialPoints(input: unknown): LandPoint[] {
   if (!isRecord(input) || input.type !== "FeatureCollection" || !Array.isArray(input.features)) {
     throw new Error("不正な住宅地データ 1件: FeatureCollectionではない 1件");
   }
-
   const reasons = new Map<string, number>();
   const seenIds = new Set<string>();
   const points: LandPoint[] = [];
@@ -76,68 +134,19 @@ export function extractResidentialPoints(input: unknown): LandPoint[] {
       continue;
     }
     const properties = isRecord(feature.properties) ? feature.properties : null;
-    const geometry = isRecord(feature.geometry) ? feature.geometry : null;
     const kind = properties?.L01_002;
-    if (kind !== "000") {
-      continue;
-    }
-
-    let invalid = false;
-    const code = properties?.L01_001;
-    const serial = properties?.L01_003;
-    const year = properties?.L01_007;
-    const price = properties?.L01_008;
-    const address = properties?.L01_025;
-    const coords =
-      geometry?.type === "Point" && Array.isArray(geometry.coordinates)
-        ? geometry.coordinates
-        : null;
-    const lon = coords?.[0];
-    const lat = coords?.[1];
-
-    if (typeof code !== "string" || !/^\d{5}$/.test(code)) {
-      pushReason(reasons, "コード欠落");
-      invalid = true;
-    }
-    if (!isNonEmptyString(serial)) {
-      pushReason(reasons, "連番欠落");
-      invalid = true;
-    }
-    if (year !== 2026) {
-      pushReason(reasons, "不正年");
-      invalid = true;
-    }
-    if (!isFiniteNumber(price) || !Number.isInteger(price) || price <= 0) {
-      if (isFiniteNumber(price) && !Number.isInteger(price)) {
-        pushReason(reasons, "小数価格");
-      } else if (isFiniteNumber(price) && price < 0) {
-        pushReason(reasons, "負価格");
-      } else if (isFiniteNumber(price) && price === 0) {
-        pushReason(reasons, "非正価格");
-      } else {
-        pushReason(reasons, "価格不正");
-      }
-      invalid = true;
-    }
-    if (!isNonEmptyString(address)) {
-      pushReason(reasons, "住所欠落");
-      invalid = true;
-    }
-    if (
-      !isFiniteNumber(lon) ||
-      !isFiniteNumber(lat) ||
-      lon < 122 ||
-      lon > 154 ||
-      lat < 20 ||
-      lat > 46
-    ) {
-      pushReason(reasons, "不正座標");
-      invalid = true;
-    }
-
-    if (invalid) continue;
-
-    const id = `${code}-${kind}-${serial}`;
+    if (kind !== "000") continue;
+    const coords = parseCoordinates(feature.geometry, reasons);
+    const common = validateCommonFields({
+      code: properties?.L01_001,
+      serial: properties?.L01_003,
+      year: properties?.L01_007,
+      price: properties?.L01_008,
+      address: properties?.L01_025,
+      reasons,
+    });
+    if (!coords || !common) continue;
+    const id = `L01:${common.code}-${kind}-${common.serial}`;
     if (seenIds.has(id)) {
       pushReason(reasons, "重複ID");
       continue;
@@ -145,20 +154,153 @@ export function extractResidentialPoints(input: unknown): LandPoint[] {
     seenIds.add(id);
     points.push({
       id,
-      code: code as string,
-      address: (address as string).trim(),
-      price: price as number,
-      coordinates: [lon as number, lat as number],
+      code: common.code,
+      address: common.address,
+      price: common.price,
+      coordinates: coords,
+      source: "L01",
+      valuationDate: "2026-01-01",
+    });
+  }
+  throwReasons(reasons, "住宅地データ");
+  points.sort((a, b) => a.id.localeCompare(b.id, "en"));
+  return points;
+}
+
+export function extractPrefecturalPoints(input: unknown): LandPoint[] {
+  if (!isRecord(input) || input.type !== "FeatureCollection" || !Array.isArray(input.features)) {
+    throw new Error("不正な都道府県地価調査データ 1件: FeatureCollectionではない 1件");
+  }
+  const reasons = new Map<string, number>();
+  const seenIds = new Set<string>();
+  const points: LandPoint[] = [];
+
+  for (const feature of input.features) {
+    if (!isRecord(feature)) {
+      pushReason(reasons, "feature不正");
+      continue;
+    }
+    const properties = isRecord(feature.properties) ? feature.properties : null;
+    const kind = properties?.L02_001;
+    if (kind !== "000") continue;
+    const coords = parseCoordinates(feature.geometry, reasons);
+    const common = validateCommonFields({
+      code: properties?.L02_020,
+      serial: properties?.L02_002,
+      year: properties?.L02_005,
+      price: properties?.L02_006,
+      address: properties?.L02_022,
+      reasons,
+    });
+    const flag = properties?.L02_054;
+    if (flag !== 0 && flag !== 1) {
+      pushReason(reasons, "フラグ欠落");
+    }
+    if (!coords || !common || (flag !== 0 && flag !== 1)) continue;
+    const id = `L02:${common.code}-${kind}-${common.serial}`;
+    if (seenIds.has(id)) {
+      pushReason(reasons, "重複ID");
+      continue;
+    }
+    seenIds.add(id);
+    points.push({
+      id,
+      code: common.code,
+      address: common.address,
+      price: common.price,
+      coordinates: coords,
+      source: "L02",
+      valuationDate: "2026-07-01",
+      commonFlag: flag,
+    });
+  }
+  throwReasons(reasons, "都道府県地価調査データ");
+  points.sort((a, b) => a.id.localeCompare(b.id, "en"));
+  return points;
+}
+
+export type DedupeResult = {
+  points: LandPoint[];
+  removedCommon: number;
+  removedSameAddress: { l01Id: string; l02Id: string; distanceMeters: number }[];
+};
+
+export function dedupePoints(l01: LandPoint[], l02: LandPoint[]): DedupeResult {
+  const kept: LandPoint[] = [...l01];
+  let removedCommon = 0;
+  const removedSameAddress: { l01Id: string; l02Id: string; distanceMeters: number }[] = [];
+
+  // index L01 by code+address for candidate lookup
+  const byCodeAddress = new Map<string, LandPoint[]>();
+  for (const p of l01) {
+    const key = `${p.code}\0${p.address}`;
+    const list = byCodeAddress.get(key);
+    if (list) list.push(p);
+    else byCodeAddress.set(key, [p]);
+  }
+
+  for (const p of l02) {
+    if (p.commonFlag === 1) {
+      removedCommon++;
+      continue;
+    }
+    const key = `${p.code}\0${p.address}`;
+    const candidates = (byCodeAddress.get(key) ?? []).map((l) => ({
+      l01: l,
+      distanceMeters: distance(p.coordinates, l.coordinates, { units: "meters" }),
+    }));
+    const near = candidates.filter((c) => c.distanceMeters <= 10);
+    if (near.length === 0) {
+      kept.push(p);
+      continue;
+    }
+    if (near.length > 1) {
+      throw new Error(
+        `L02重複候補が複数あります: ${p.id} -> ${near.map((n) => n.l01.id).join(", ")}`,
+      );
+    }
+    const match = near[0];
+    // 10m超は not in near; near means <=10m. But spec says "同住所で10m超は要確認として公開前に停止"
+    // so if same address exists but distance >10m we must stop.
+    const sameAddressFar = candidates.filter((c) => c.distanceMeters > 10);
+    if (sameAddressFar.length > 0 && near.length === 1) {
+      // there is a near match and also far same-address matches - ambiguous
+      throw new Error(`L02同住所候補が曖昧です: ${p.id}`);
+    }
+    removedSameAddress.push({
+      l01Id: match.l01.id,
+      l02Id: p.id,
+      distanceMeters: match.distanceMeters,
     });
   }
 
-  if (reasons.size > 0) {
-    const total = [...reasons.values()].reduce((a, b) => a + b, 0);
-    throw new Error(`不正な住宅地データ ${total}件: ${formatReasons(reasons)}`);
+  // Also detect same-address-but-over-10m with no near match: must stop
+  for (const p of l02) {
+    if (p.commonFlag === 1) continue;
+    const key = `${p.code}\0${p.address}`;
+    const candidates = (byCodeAddress.get(key) ?? []).map((l) => ({
+      l01: l,
+      distanceMeters: distance(p.coordinates, l.coordinates, { units: "meters" }),
+    }));
+    const near = candidates.filter((c) => c.distanceMeters <= 10);
+    const far = candidates.filter((c) => c.distanceMeters > 10);
+    if (near.length === 0 && far.length > 0) {
+      throw new Error(
+        `L02同住所で10m超の候補があります（要確認）: ${p.id} -> ${far.map((c) => `${c.l01.id}:${c.distanceMeters.toFixed(2)}m`).join(", ")}`,
+      );
+    }
   }
 
-  points.sort((a, b) => a.id.localeCompare(b.id, "en"));
-  return points;
+  // dedupe kept by id just in case
+  const seen = new Set<string>();
+  const unique: LandPoint[] = [];
+  for (const p of kept) {
+    if (seen.has(p.id)) throw new Error(`重複ID: ${p.id}`);
+    seen.add(p.id);
+    unique.push(p);
+  }
+  unique.sort((a, b) => a.id.localeCompare(b.id, "en"));
+  return { points: unique, removedCommon, removedSameAddress };
 }
 
 export function median(values: number[]): number | null {
@@ -169,154 +311,30 @@ export function median(values: number[]): number | null {
   return (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-export function summarizeByCode(
+export function buildPointsGeoJson(
   points: LandPoint[],
-): Map<string, { median: number; count: number }> {
-  const grouped = new Map<string, number[]>();
-  for (const point of points) {
-    const list = grouped.get(point.code);
-    if (list) list.push(point.price);
-    else grouped.set(point.code, [point.price]);
-  }
-  const out = new Map<string, { median: number; count: number }>();
-  for (const [code, prices] of grouped) {
-    const m = median(prices);
-    if (m === null) continue;
-    out.set(code, { median: m, count: prices.length });
-  }
-  return out;
-}
-
-type AreaFeature = {
-  type: "Feature";
-  geometry: Polygon | MultiPolygon;
-  properties: AreaProperties;
-};
-
-function nameFromProperties(properties: UnknownRecord): string {
-  const parts = ["N03_001", "N03_003", "N03_004", "N03_005"]
-    .map((key) => properties[key])
-    .filter((value): value is string => isNonEmptyString(value))
-    .map((value) => value.trim());
-  return parts.join("");
-}
-
-function isPolygonCoords(value: unknown): value is Polygon["coordinates"] {
-  return Array.isArray(value);
-}
-
-function isMultiPolygonCoords(value: unknown): value is MultiPolygon["coordinates"] {
-  return Array.isArray(value);
-}
-
-export function joinAreas(
-  boundaryInput: unknown,
-  summaries: Map<string, { median: number; count: number }>,
-): { areas: FeatureCollection<Polygon | MultiPolygon, AreaProperties>; unmatchedCodes: string[] } {
-  if (
-    !isRecord(boundaryInput) ||
-    boundaryInput.type !== "FeatureCollection" ||
-    !Array.isArray(boundaryInput.features)
-  ) {
-    throw new Error("不正な行政区域データ: FeatureCollectionではない");
-  }
-
-  const byCode = new Map<string, { name: string; polygons: Polygon["coordinates"][] }>();
-  const noCodeFeatures: AreaFeature[] = [];
-  const seenCodes = new Set<string>();
-
-  for (const feature of boundaryInput.features) {
-    if (!isRecord(feature) || !isRecord(feature.geometry) || !isRecord(feature.properties))
-      continue;
-    const geometry = feature.geometry;
-    const properties = feature.properties;
-    const codeRaw = properties.N03_007;
-    const code = typeof codeRaw === "string" ? codeRaw.trim() : "";
-    const name = nameFromProperties(properties);
-
-    let polygons: Polygon["coordinates"][] = [];
-    if (geometry.type === "Polygon" && isPolygonCoords(geometry.coordinates)) {
-      polygons = [geometry.coordinates as Polygon["coordinates"]];
-    } else if (geometry.type === "MultiPolygon" && isMultiPolygonCoords(geometry.coordinates)) {
-      polygons = geometry.coordinates as Polygon["coordinates"][];
-    } else {
-      continue;
-    }
-
-    if (!code) {
-      noCodeFeatures.push({
-        type: "Feature",
-        geometry:
-          polygons.length === 1
-            ? { type: "Polygon", coordinates: polygons[0] }
-            : { type: "MultiPolygon", coordinates: polygons },
-        properties: { code: "", name, median: null, count: 0 },
-      });
-      continue;
-    }
-
-    seenCodes.add(code);
-    const existing = byCode.get(code);
-    if (existing) {
-      existing.polygons.push(...polygons);
-      if (!existing.name && name) existing.name = name;
-    } else {
-      byCode.set(code, { name, polygons: [...polygons] });
-    }
-  }
-
-  const features: AreaFeature[] = [];
-  for (const [code, value] of byCode) {
-    const summary = summaries.get(code);
-    const geometry: Polygon | MultiPolygon =
-      value.polygons.length === 1
-        ? { type: "Polygon", coordinates: value.polygons[0] }
-        : { type: "MultiPolygon", coordinates: value.polygons };
-    features.push({
-      type: "Feature",
-      geometry,
-      properties: {
-        code,
-        name: value.name,
-        median: summary ? summary.median : null,
-        count: summary ? summary.count : 0,
-      },
-    });
-  }
-
-  features.sort((a, b) => {
-    if (a.properties.code === "" && b.properties.code === "") return 0;
-    if (a.properties.code === "") return 1;
-    if (b.properties.code === "") return -1;
-    return a.properties.code.localeCompare(b.properties.code, "en");
-  });
-
-  // no-code features go after coded ones
-  noCodeFeatures.sort((a, b) => a.properties.name.localeCompare(b.properties.name, "ja"));
-  features.push(...noCodeFeatures);
-
-  const unmatchedCodes = [...summaries.keys()]
-    .filter((code) => !seenCodes.has(code))
-    .sort((a, b) => a.localeCompare(b, "en"));
-
-  return {
-    areas: { type: "FeatureCollection", features },
-    unmatchedCodes,
-  };
-}
-
-export function buildPointsGeoJson(points: LandPoint[]): FeatureCollection<Point, PointProperties> {
+  assignments: Map<string, { stationId: string; stationName: string }>,
+): FeatureCollection<Point, PointProperties> & { schemaVersion: number } {
   return {
     type: "FeatureCollection",
-    features: points.map((point) => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: point.coordinates },
-      properties: {
-        id: point.id,
-        code: point.code,
-        address: point.address,
-        price: point.price,
-      },
-    })),
+    schemaVersion: SCHEMA_VERSION,
+    features: points.map((point) => {
+      const a = assignments.get(point.id);
+      if (!a) throw new Error(`地点の駅割当がありません: ${point.id}`);
+      return {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: point.coordinates },
+        properties: {
+          id: point.id,
+          code: point.code,
+          address: point.address,
+          price: point.price,
+          source: point.source,
+          valuationDate: point.valuationDate,
+          stationId: a.stationId,
+          stationName: a.stationName,
+        },
+      };
+    }),
   };
 }

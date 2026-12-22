@@ -6,9 +6,11 @@ export default function Home() {
       <header className="app-header">
         <div className="app-header-inner">
           <div className="brand">
-            <p className="eyebrow">住宅地の地価を、全国で見比べる</p>
+            <p className="eyebrow">住宅地の地価を、駅の近さで見比べる</p>
             <h1>地価マップ</h1>
-            <p className="subtitle">2026年 地価公示・住宅地</p>
+            <p className="subtitle">
+              JR乗降客数上位500駅・徒歩15分相当（直線1.2km）・住宅地 2026年
+            </p>
           </div>
         </div>
       </header>
@@ -22,35 +24,41 @@ export default function Home() {
             <li>
               出典:{" "}
               <a
-                href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L01-2026.html"
+                href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html"
                 target="_blank"
                 rel="noreferrer"
               >
-                国土交通省 国土数値情報 地価公示データ（L01-2026）
+                国土交通省 国土数値情報 駅別乗降客数データ（S12・2024年度）
               </a>
               ・
-              <a
-                href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html"
-                target="_blank"
-                rel="noreferrer"
-              >
-                国土交通省 国土数値情報 行政区域データ（N03-2026）
-              </a>
-              （国土交通省、2026年取得）
-            </li>
-            <li>
-              JR駅:{" "}
               <a
                 href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html"
                 target="_blank"
                 rel="noreferrer"
               >
-                国土交通省 国土数値情報 鉄道データ（N02・2025年度版）
+                鉄道データ（N02・2025年度版）
               </a>
+              ・
+              <a
+                href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L01-2026.html"
+                target="_blank"
+                rel="noreferrer"
+              >
+                地価公示データ（L01-2026）
+              </a>
+              ・
+              <a
+                href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L02-2026.html"
+                target="_blank"
+                rel="noreferrer"
+              >
+                都道府県地価調査データ（L02-2026）
+              </a>
+              （国土交通省、2026年取得）
             </li>
             <li>
               加工:
-              住宅地（L01_002=000）の地点を、JR駅から1.2km以内は最寄り駅別、圏外は市区町村別に中央値を集計。区域表示は平面投影して分割しています。
+              JRの2024年度乗降客数（人/日）の公表値を本アプリで集計し、上位500駅を対象にしました。駅代表点から直線1.2km以内の住宅地地点を最寄り駅へ一意に割り当て、駅ごとに中央値を集計しています。重なる範囲は最寄りの対象駅に集計し、対象外の駅圏や駅勢圏外は表示していません。公示1月1日・基準地7月1日の評価日を併記し、共通地点は公示を採用しています。
             </li>
             <li>
               ライセンス:{" "}
@@ -75,7 +83,7 @@ export default function Home() {
               （出典：国土地理院）
             </li>
             <li className="footer-note">
-              徒歩15分圏は駅の代表位置からの直線1.2kmで近似し、道路や勾配は考慮していません。中央値は公示地点（標準地）の値で、区域内すべての土地価格を表すものではありません。
+              直線1.2kmは道路や勾配を考慮しない近似です。乗降客数は公表値の集計で、乗換重複や非公開・集計差があり得ます。中央値は住宅地の公示・調査地点の値で、駅周辺すべての土地価格や相場を保証するものではありません。
             </li>
           </ul>
         </div>
