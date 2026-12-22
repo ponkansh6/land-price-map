@@ -1,0 +1,129 @@
+import { median } from "./median.ts";
+import type { Feature, Point } from "geojson";
+import type { PointProperties } from "./data.ts";
+import type { AreaFeature } from "./jr-zones.ts";
+import { isRecord, validGeometry, validPosition } from "./geometry.ts";
+import { outsideAreaId, SCHEMA_VERSION, stationAreaId } from "./schema.ts";
+
+export type PointFeature = Feature<Point, PointProperties>;
+type Collection<T> = { type: "FeatureCollection"; schemaVersion: number; features: T[] };
+
+function collection(value: unknown): value is Collection<unknown> {
+  return (
+    isRecord(value) &&
+    value.type === "FeatureCollection" &&
+    value.schemaVersion === SCHEMA_VERSION &&
+    Array.isArray(value.features)
+  );
+}
+
+function text(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function count(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validAssignment(p: Record<string, unknown>): boolean {
+  if (p.kind === "station") {
+    return text(p.stationId) && text(p.stationName) && p.areaId === stationAreaId(p.stationId);
+  }
+  return (
+    p.kind === "outside" &&
+    text(p.code) &&
+    /^\d{5}$/.test(p.code) &&
+    p.areaId === outsideAreaId(p.code)
+  );
+}
+
+export function isAreasCollection(value: unknown): value is Collection<AreaFeature> {
+  if (!collection(value) || !value.features.length) return false;
+  const ids = new Set<string>();
+  for (const f of value.features) {
+    if (
+      !isRecord(f) ||
+      f.type !== "Feature" ||
+      !validGeometry(f.geometry) ||
+      !isRecord(f.properties)
+    )
+      return false;
+    const p = f.properties;
+    if (!validAssignment(p) || !text(p.areaId) || ids.has(p.areaId)) return false;
+    ids.add(p.areaId);
+    if (
+      !count(p.count) ||
+      !count(p.l01Count) ||
+      !count(p.l02Count) ||
+      p.l01Count + p.l02Count !== p.count
+    )
+      return false;
+    if (
+      p.count === 0
+        ? p.median !== null
+        : typeof p.median !== "number" || !Number.isFinite(p.median) || p.median <= 0
+    )
+      return false;
+    if (p.kind === "station") {
+      if (
+        f.geometry.type !== "Polygon" ||
+        !count(p.rank) ||
+        !p.rank ||
+        !count(p.passengersPerDay) ||
+        p.passengerYear !== 2024 ||
+        !validPosition([p.centerLon, p.centerLat])
+      )
+        return false;
+    } else if (!text(p.name)) return false;
+  }
+  return true;
+}
+
+// A partial or stale response must not appear as a valid list of cheaper or missing points.
+export function isPointsCollection(
+  value: unknown,
+  areas: AreaFeature[],
+): value is Collection<PointFeature> {
+  if (!collection(value)) return false;
+  const ids = new Set<string>();
+  const remaining = new Map(
+    areas.map(({ properties: p }) => [
+      p.areaId,
+      { L01: p.l01Count, L02: p.l02Count, expectedMedian: p.median, prices: [] as number[] },
+    ]),
+  );
+  for (const f of value.features) {
+    if (
+      !isRecord(f) ||
+      f.type !== "Feature" ||
+      !isRecord(f.geometry) ||
+      f.geometry.type !== "Point" ||
+      !validPosition(f.geometry.coordinates) ||
+      !isRecord(f.properties)
+    )
+      return false;
+    const p = f.properties;
+    if (
+      !validAssignment(p) ||
+      !text(p.areaId) ||
+      !text(p.id) ||
+      ids.has(p.id) ||
+      !text(p.address) ||
+      !text(p.code) ||
+      !/^\d{5}$/.test(p.code) ||
+      !count(p.price) ||
+      !p.price
+    )
+      return false;
+    if (p.source !== "L01" && p.source !== "L02") return false;
+    if (p.valuationDate !== (p.source === "L01" ? "2026-01-01" : "2026-07-01")) return false;
+    const area = remaining.get(p.areaId);
+    if (!area || --area[p.source] < 0) return false;
+    area.prices.push(p.price);
+    ids.add(p.id);
+  }
+  for (const { L01, L02, prices, expectedMedian } of remaining.values()) {
+    if (L01 || L02 || median(prices) !== expectedMedian) return false;
+  }
+  return true;
+}

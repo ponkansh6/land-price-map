@@ -154,3 +154,20 @@ test("駅面を切り抜くと穴になり、境界をまたぐ駅は両自治�
   ]);
   expect(untouched[0]?.geometry).toEqual(munis[0]?.geometry);
 });
+
+test("閉じていない行政界リングを拒否する", () => {
+  expect(() =>
+    parseMunicipalities({
+      type: "FeatureCollection",
+      features: [
+        feature(
+          { N03_007: "01101", N03_001: "北海道" },
+          {
+            type: "Polygon",
+            coordinates: [ring.slice(0, -1)],
+          },
+        ),
+      ],
+    }),
+  ).toThrow(/形状.*01101/);
+});

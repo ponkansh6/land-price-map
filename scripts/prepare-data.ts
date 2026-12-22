@@ -14,6 +14,7 @@ import {
   extractResidentialPoints,
   median,
 } from "../src/lib/land-price/data.ts";
+import { isAreasCollection, isPointsCollection } from "../src/lib/land-price/collections.ts";
 import { publishPair } from "../src/lib/land-price/publish.ts";
 import { extractJrStations } from "../src/lib/land-price/jr-stations.ts";
 import { rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
@@ -250,12 +251,17 @@ async function main(): Promise<void> {
   }
   console.log(`[validation] uniquePointIds=${pointIds.size} uniqueAreas=${areaIds.size}`);
 
-  const areasJson = JSON.stringify({
+  const areasCollection = {
     type: "FeatureCollection",
     schemaVersion: SCHEMA_VERSION,
     features: zones.areas,
-  });
-  const pointsJson = JSON.stringify(buildPointsGeoJson(zones.points, zones.assignments));
+  };
+  const pointsCollection = buildPointsGeoJson(zones.points, zones.assignments);
+  if (!isAreasCollection(areasCollection) || !isPointsCollection(pointsCollection, zones.areas)) {
+    throw new Error("配信する区域と地点が画面の読み込み条件を満たしません");
+  }
+  const areasJson = JSON.stringify(areasCollection);
+  const pointsJson = JSON.stringify(pointsCollection);
 
   console.log("");
   console.log("=== Output sizes ===");

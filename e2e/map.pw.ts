@@ -328,3 +328,111 @@ for (const viewport of [
     expect(overflow).toBe(false);
   });
 }
+
+test("スマホで区域を選ぶと詳細が開き、Escapeで地図に戻っても選択を保つ", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const open = page.getByRole("button", { name: "駅・市区町村" });
+  await open.click();
+  await page.getByRole("button", { name: "市区町村（駅圏外）" }).click();
+  await muniButton(page, "A県A市").click();
+  const heading = page.getByRole("heading", { name: "A県A市" });
+  await expect(heading).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(heading).toBeHidden();
+  await open.click();
+  await expect(heading).toBeVisible();
+});
+
+test("80件を超える自治体でも最安の地点まで選択できる", async ({ page }) => {
+  const many = Array.from({ length: 81 }, (_, i) =>
+    point("L01:m" + i, "00001", "A市住宅地" + i, 30040 - i, "L01", "outside:00001", [139.75, 35.2]),
+  );
+  const a = areas.features[2];
+  await page.route("**/data/2026/areas.geojson*", (route) =>
+    route.fulfill({
+      json: {
+        ...areas,
+        features: [{ ...a, properties: { ...a.properties, count: 81, l01Count: 81, l02Count: 0 } }],
+      },
+    }),
+  );
+  await page.route("**/data/2026/points.geojson*", (route) =>
+    route.fulfill({ json: { ...points, features: many } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "市区町村（駅圏外）" }).click();
+  await muniButton(page, "A県A市").click();
+  await expect(page.locator(".point-item")).toHaveCount(81);
+  await page.getByRole("button", { name: /A市住宅地80/ }).click();
+  await expect(page.locator(".point-detail-price")).toHaveText("29,960 円/㎡");
+});
+
+test("全国表示で地図の圏外面をクリックしても地点を取得する", async ({ page }) => {
+  const a = areas.features[2];
+  await page.route("**/data/2026/areas.geojson*", (route) =>
+    route.fulfill({
+      json: {
+        ...areas,
+        features: [{ ...a, geometry: rect(110, 15, 160, 55) }],
+      },
+    }),
+  );
+  await page.route("**/data/2026/points.geojson*", (route) =>
+    route.fulfill({
+      json: {
+        ...points,
+        features: points.features.filter((p) => p.properties.areaId === "outside:00001"),
+      },
+    }),
+  );
+  await page.goto("/");
+  const canvas = page.locator(".maplibregl-canvas");
+  await expect(async () => {
+    await canvas.click({ timeout: 1500 });
+    await expect(page.getByRole("heading", { name: "A県A市" })).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 8000 });
+  await expect(page.getByRole("button", { name: /A市南4丁目/ })).toBeVisible();
+});
+
+test("区域の内訳と合わない地点データを部分表示せず再試行できる", async ({ page }) => {
+  await page.route(
+    "**/data/2026/points.geojson*",
+    (route) =>
+      route.fulfill({
+        json: { ...points, features: points.features.slice(1) },
+      }),
+    { times: 1 },
+  );
+  await page.goto("/");
+  await stationButton(page, 1, "S").click();
+  const alert = page.getByRole("alert").filter({ hasText: "地点データの読み込みに失敗しました。" });
+  await expect(alert).toBeVisible();
+  await expect(page.locator(".point-item")).toHaveCount(0);
+  await alert.getByRole("button", { name: "再試行" }).click();
+  await expect(page.locator(".point-item")).toHaveCount(3);
+});
+
+test("駅圏の境界のすぐ外側はクリックした自治体を選ぶ", async ({ page }) => {
+  // Put the boundary on the initial map's central meridian.
+  const features = [
+    { ...areas.features[2], geometry: rect(110, 15, 134.5, 55) },
+    { ...areas.features[0], geometry: rect(134.5, 15, 160, 55) },
+    ...areas.features.slice(3),
+  ];
+  await page.route("**/data/2026/areas.geojson*", (route) =>
+    route.fulfill({ json: { ...areas, features } }),
+  );
+  await page.goto("/");
+  const canvas = page.locator(".maplibregl-canvas");
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  const click = (dx: number) =>
+    canvas.click({ position: { x: box.width / 2 + dx, y: box.height / 2 } });
+  await expect(async () => {
+    await click(20);
+    await expect(page.getByRole("heading", { name: "S駅" })).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 8000 });
+  await click(-2);
+  await expect(page.getByRole("heading", { name: "A県A市" })).toBeVisible();
+});

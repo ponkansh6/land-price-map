@@ -1,3 +1,4 @@
+import { isRecord, validGeometry } from "./geometry.ts";
 import type { MultiPolygon, Polygon } from "geojson";
 import polygonClipping from "polygon-clipping";
 
@@ -6,40 +7,6 @@ export type Municipality = {
   name: string;
   geometry: Polygon | MultiPolygon;
 };
-
-type UnknownRecord = Record<string, unknown>;
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null;
-}
-
-function validRing(ring: unknown): boolean {
-  return (
-    Array.isArray(ring) &&
-    ring.length >= 4 &&
-    ring.every(
-      (p) =>
-        Array.isArray(p) &&
-        p.length >= 2 &&
-        Number.isFinite(p[0]) &&
-        Number.isFinite(p[1]) &&
-        Math.abs(p[0]) <= 180 &&
-        Math.abs(p[1]) <= 90,
-    )
-  );
-}
-function validGeometry(geometry: unknown): geometry is Polygon | MultiPolygon {
-  if (!isRecord(geometry) || !Array.isArray(geometry.coordinates)) return false;
-  if (geometry.type === "Polygon")
-    return geometry.coordinates.length > 0 && geometry.coordinates.every(validRing);
-  if (geometry.type === "MultiPolygon")
-    return (
-      geometry.coordinates.length > 0 &&
-      geometry.coordinates.every(
-        (poly) => Array.isArray(poly) && poly.length > 0 && poly.every(validRing),
-      )
-    );
-  return false;
-}
 
 export function parseMunicipalities(input: unknown): Municipality[] {
   if (!isRecord(input) || input.type !== "FeatureCollection" || !Array.isArray(input.features)) {
