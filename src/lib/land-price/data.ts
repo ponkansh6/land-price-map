@@ -22,6 +22,12 @@ export type PointProperties = {
   price: number;
 };
 
+export function validateGeneratedData(codes: string[], unmatchedCodes: string[]): void {
+  if (codes.length === 0) throw new Error("住宅地データが空です");
+  if (unmatchedCodes.length > 0)
+    throw new Error(`行政区域に結合できません: ${unmatchedCodes.join(", ")}`);
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is UnknownRecord {

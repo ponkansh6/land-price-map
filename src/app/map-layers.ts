@@ -5,7 +5,7 @@ export const GSI_ATTRIBUTION =
   '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer">出典：国土地理院</a>';
 
 export const INITIAL_BOUNDS: [[number, number], [number, number]] = [
-  [126.5, 25.5],
+  [122.5, 24],
   [146.5, 45.8],
 ];
 
@@ -50,7 +50,6 @@ export function buildMapStyle(): Record<string, unknown> {
         id: "areas-fill",
         type: "fill",
         source: "areas",
-        maxzoom: 10,
         paint: {
           "fill-color": areaFillColorExpression(),
           "fill-opacity": 0.72,

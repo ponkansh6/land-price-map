@@ -105,6 +105,7 @@ test("初期表示で凡例と市区町村中央値モードが見える", async
   await expect(page.getByRole("heading", { name: "地価マップ" })).toBeVisible();
   await expect(page.getByText("市区町村の中央値", { exact: true })).toBeVisible();
   await expect(page.getByText("100以上")).toBeVisible();
+  await expect(page.locator(".legend-unit")).toHaveText("万円/㎡");
   await expect(page.getByText("データなし").first()).toBeVisible();
 });
 
@@ -136,4 +137,73 @@ test("Escapeで詳細が閉じる", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "北海道札幌市中央区" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "北海道札幌市中央区" })).toHaveCount(0);
+});
+
+test("地点データ取得失敗後も中央値の凡例を維持し、再試行できる", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/data/2026/points.geojson", async (route) => {
+    attempts++;
+    if (attempts === 1) return route.fulfill({ status: 503, body: "unavailable" });
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(points),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "地域一覧" }).click();
+  await page.getByRole("button", { name: /中央区/ }).click();
+  await expect(page.getByText("公示地点データの読み込みに失敗しました。")).toBeVisible();
+  await expect(page.getByText("市区町村の中央値", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "再試行" }).click();
+  await expect(page.getByText("公示地点データの読み込みに失敗しました。")).toHaveCount(0);
+  await page.getByRole("button", { name: "公示地点へ拡大" }).click();
+  await expect(page.getByText("公示地点の価格", { exact: true })).toBeVisible();
+});
+
+test("地点の取得中に拡大を指定すると取得後に地点を表示する", async ({ page }) => {
+  let release: (() => void) | undefined;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/data/2026/points.geojson", async (route) => {
+    await waiting;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(points),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "地域一覧" }).click();
+  await page.getByRole("button", { name: /中央区/ }).click();
+  await page.getByRole("button", { name: "公示地点へ拡大" }).click();
+  release?.();
+  await expect(page.getByRole("heading", { name: "北海道札幌市中央区大通西28丁目" })).toBeVisible();
+  await expect(page.getByText("公示地点の価格", { exact: true })).toBeVisible();
+});
+
+test("取得中に全国に戻った場合、後から地点に移動しない", async ({ page }) => {
+  let release: (() => void) | undefined;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/data/2026/points.geojson", async (route) => {
+    await waiting;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(points),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "地域一覧" }).click();
+  await page.getByRole("button", { name: /中央区/ }).click();
+  await page.getByRole("button", { name: "公示地点へ拡大" }).click();
+  await page.getByRole("button", { name: "全国に戻る" }).click();
+  release?.();
+  await expect(page.getByText("市区町村の中央値", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "北海道札幌市中央区大通西28丁目" })).toHaveCount(
+    0,
+  );
 });

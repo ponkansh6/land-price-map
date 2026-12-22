@@ -27,22 +27,15 @@ export function bandForPrice(price: number | null): PriceBand | null {
 }
 
 export function pointCircleColorExpression(): unknown[] {
+  return stepExpression("price");
+}
+
+function stepExpression(field: string): unknown[] {
   return [
     "step",
-    ["get", "price"],
-    "#2166AC",
-    30000,
-    "#67A9CF",
-    50000,
-    "#66C2A5",
-    100000,
-    "#FEE08B",
-    200000,
-    "#FDAE61",
-    500000,
-    "#F46D43",
-    1000000,
-    "#9E0142",
+    ["get", field],
+    PRICE_BANDS[0].color,
+    ...PRICE_BANDS.slice(1).flatMap((band) => [band.min, band.color]),
   ];
 }
 
@@ -50,24 +43,8 @@ export function areaFillColorExpression(): unknown[] {
   return [
     "case",
     ["any", ["==", ["get", "count"], 0], ["==", ["get", "median"], null]],
-    "#D5DBD9",
-    [
-      "step",
-      ["get", "median"],
-      "#2166AC",
-      30000,
-      "#67A9CF",
-      50000,
-      "#66C2A5",
-      100000,
-      "#FEE08B",
-      200000,
-      "#FDAE61",
-      500000,
-      "#F46D43",
-      1000000,
-      "#9E0142",
-    ],
+    NO_DATA_COLOR,
+    stepExpression("median"),
   ];
 }
 

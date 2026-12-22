@@ -28,15 +28,15 @@ pnpm data:prepare
   - L01: https://nlftp.mlit.go.jp/ksj/gml/data/L01/L01-26/L01-26_GML.zip
   - N03: https://nlftp.mlit.go.jp/ksj/gml/data/N03/N03-2026/N03-20260101_GML.zip
 - `.data/` に原本をダウンロード（既存なら再利用）し、SHA-256 を表示
-- L01 の期待 SHA-256: `fad8bbe76d25b682ccf761a492ddc2de001e0345569e044481d62ea84233faf8`（不一致時は警告して続行）
+- L01 の期待 SHA-256: `fad8bbe76d25b682ccf761a492ddc2de001e0345569e044481d62ea84233faf8`（不一致時は処理を停止）
 - 必要ファイルのみ展開後、mapshaper で行政区域を簡略化
   - 実行コマンド（スクリプト内で表示）:
     - `node_modules/.bin/mapshaper <N03-20260101.shp> -simplify 2% keep-shapes -filter-fields N03_001,N03_003,N03_004,N03_005,N03_007 -o format=geojson precision=0.0001 .data/n03-simplified.geojson`
 - 加工:
   - L01 から住宅地のみ抽出（`L01_002 === "000"`）
   - 市区町村コード（N03_007）ごとに価格中央値と地点数を集計
-  - N03 境界と結合し、`public/data/2026/areas.geojson` / `public/data/2026/points.geojson` を生成（圧縮JSON、一時ファイル経由で原子的に置換）
-- 成功時は件数・中央値・価格帯別件数・未結合コード・欠損区域数・出力サイズ/gzipサイズを表示
+  - N03 境界と結合し、`public/data/2026/areas.geojson` / `public/data/2026/points.geojson` を生成（圧縮JSON、2件目の更新に失敗した場合は1件目を復元）。強制終了や同時実行の際の2ファイル間の整合性は保証されないため、生成中は配信しない
+- 住宅地が0件の場合や結合漏れがある場合は停止。成功時は件数・中央値・価格帯別件数・未結合コード・欠損区域数・出力サイズ/gzipサイズを表示
 
 ## 出典・ライセンス
 

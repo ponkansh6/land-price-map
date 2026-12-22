@@ -5,7 +5,14 @@ import {
   joinAreas,
   median,
   summarizeByCode,
+  validateGeneratedData,
 } from "./data";
+
+test("生成結果は地点の欠落と区域の結合漏れを拒否する", () => {
+  expect(() => validateGeneratedData([], [])).toThrow("住宅地");
+  expect(() => validateGeneratedData(["01101"], ["01101"])).toThrow("01101");
+  expect(() => validateGeneratedData(["01101"], [])).not.toThrow();
+});
 
 function pointFeature(overrides: Record<string, unknown> = {}, coordinates = [141.32, 43.06]) {
   return {

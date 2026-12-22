@@ -11,8 +11,10 @@ import {
   extractResidentialPoints,
   joinAreas,
   summarizeByCode,
+  validateGeneratedData,
 } from "../src/lib/land-price/data.ts";
 import { PRICE_BANDS } from "../src/lib/land-price/bands.ts";
+import { publishPair } from "../src/lib/land-price/publish.ts";
 
 const ROOT = process.cwd();
 const DATA_DIR = path.join(ROOT, ".data");
@@ -75,17 +77,9 @@ async function unzipFlat(zipPath: string, files: string[], outDir: string): Prom
   });
 }
 
-async function writeJsonAtomic(
-  filePath: string,
-  data: unknown,
-): Promise<{ bytes: number; gzipBytes: number }> {
-  const json = JSON.stringify(data);
+function jsonSize(json: string): { bytes: number; gzipBytes: number } {
   const bytes = Buffer.byteLength(json, "utf8");
   const gzipBytes = gzipSync(json).byteLength;
-  await mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
-  await writeFile(tmp, json);
-  await rename(tmp, filePath);
   return { bytes, gzipBytes };
 }
 
@@ -109,9 +103,7 @@ async function main(): Promise<void> {
   console.log(`[sha256] L01-26_GML.zip: ${l01Hash}`);
   console.log(`[sha256] N03-20260101_GML.zip: ${n03Hash}`);
   if (l01Hash !== L01_EXPECTED_SHA256) {
-    console.warn(
-      `[warn] L01 SHA-256 mismatch. expected=${L01_EXPECTED_SHA256} actual=${l01Hash} (continuing)`,
-    );
+    throw new Error(`L01 SHA-256 mismatch. expected=${L01_EXPECTED_SHA256} actual=${l01Hash}`);
   } else {
     console.log("[ok] L01 SHA-256 matches expected value");
   }
@@ -152,6 +144,7 @@ async function main(): Promise<void> {
   console.log("[read] N03 boundaries");
   const n03Raw = JSON.parse(await readFile(simplifiedPath, "utf8")) as unknown;
   const { areas, unmatchedCodes } = joinAreas(n03Raw, summaries);
+  validateGeneratedData([...summaries.keys()], unmatchedCodes);
   const pointsGeoJson = buildPointsGeoJson(points);
 
   // stats
@@ -200,8 +193,11 @@ async function main(): Promise<void> {
 
   console.log("");
   console.log("[write] public/data/2026");
-  const areasSize = await writeJsonAtomic(path.join(OUT_DIR, "areas.geojson"), areas);
-  const pointsSize = await writeJsonAtomic(path.join(OUT_DIR, "points.geojson"), pointsGeoJson);
+  const areasJson = JSON.stringify(areas);
+  const pointsJson = JSON.stringify(pointsGeoJson);
+  const areasSize = jsonSize(areasJson);
+  const pointsSize = jsonSize(pointsJson);
+  await publishPair(OUT_DIR, areasJson, pointsJson);
   console.log("=== Output sizes ===");
   logSize("areas.geojson", areasSize);
   logSize("points.geojson", pointsSize);

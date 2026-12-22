@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Feature, FeatureCollection, Point, Polygon, MultiPolygon } from "geojson";
-import { NO_DATA_COLOR, NO_DATA_LABEL, PRICE_BANDS, formatPrice } from "@/lib/land-price/bands";
+import { formatPrice } from "@/lib/land-price/bands";
+import { MapLegend } from "./map-legend";
 import { buildMapStyle, INITIAL_BOUNDS } from "./map-layers";
 import type { AreaProperties, PointProperties } from "@/lib/land-price/data";
 
@@ -15,6 +16,10 @@ type PointsCollection = FeatureCollection<Point, PointProperties>;
 type Selection = { kind: "area"; code: string } | { kind: "point"; id: string } | null;
 
 type LoadState = "loading" | "ready" | "error";
+
+function showPoints(zoom: number, state: LoadState, loaded: boolean): boolean {
+  return zoom >= 10 && state === "ready" && loaded;
+}
 
 type MaplibreModule = typeof import("maplibre-gl");
 type MapInstance = import("maplibre-gl").Map;
@@ -81,11 +86,14 @@ export function LandPriceMap() {
   const pointsRef = useRef<PointFeature[]>([]);
   const pointsLoadedRef = useRef(false);
   const pointsLoadingRef = useRef(false);
+  const pointsRequestRef = useRef<Promise<PointFeature[] | null> | null>(null);
+  const actionRef = useRef(0);
   const selectionRef = useRef<Selection>(null);
   const reducedMotionRef = useRef(false);
 
   const [areas, setAreas] = useState<AreaFeature[]>([]);
   const [points, setPoints] = useState<PointFeature[]>([]);
+  const [pointsLoaded, setPointsLoaded] = useState(false);
   const [areasState, setAreasState] = useState<LoadState>("loading");
   const [areasError, setAreasError] = useState<string | null>(null);
   const [pointsState, setPointsState] = useState<LoadState>("ready");
@@ -96,7 +104,6 @@ export function LandPriceMap() {
   const [selection, setSelection] = useState<Selection>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [prefFilter, setPrefFilter] = useState("");
-  const [legendOpen, setLegendOpen] = useState(false);
   const [noPointsInView, setNoPointsInView] = useState(false);
 
   const listButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -233,35 +240,42 @@ export function LandPriceMap() {
   }, [loadAreas]);
 
   const loadPoints = useCallback(async (signal?: AbortSignal) => {
-    if (pointsLoadedRef.current || pointsLoadingRef.current) return pointsRef.current;
-    pointsLoadingRef.current = true;
-    setPointsState("loading");
-    setPointsError(null);
-    try {
-      const res = await fetch("/data/2026/points.geojson", { signal });
-      if (!res.ok) throw new Error(`公示地点データの取得に失敗しました (${res.status})`);
-      const json: unknown = await res.json();
-      if (!isPointsCollection(json)) throw new Error("公示地点データの形式が不正です");
-      const features = (json.features as PointFeature[]).filter(
-        (f) => f && f.type === "Feature" && f.properties && typeof f.properties.id === "string",
-      );
-      if (!signal?.aborted) {
-        pointsRef.current = features;
-        pointsLoadedRef.current = true;
-        setPoints(features);
-        setPointsState("ready");
+    if (pointsLoadedRef.current) return pointsRef.current;
+    if (pointsRequestRef.current) return pointsRequestRef.current;
+    const request = (async () => {
+      pointsLoadingRef.current = true;
+      setPointsState("loading");
+      setPointsError(null);
+      try {
+        const res = await fetch("/data/2026/points.geojson", { signal });
+        if (!res.ok) throw new Error(`公示地点データの取得に失敗しました (${res.status})`);
+        const json: unknown = await res.json();
+        if (!isPointsCollection(json)) throw new Error("公示地点データの形式が不正です");
+        const features = (json.features as PointFeature[]).filter(
+          (f) => f && f.type === "Feature" && f.properties && typeof f.properties.id === "string",
+        );
+        if (!signal?.aborted) {
+          pointsRef.current = features;
+          pointsLoadedRef.current = true;
+          setPointsLoaded(true);
+          setPoints(features);
+          setPointsState("ready");
+        }
+        return features;
+      } catch (e) {
+        if ((e as { name?: string }).name === "AbortError") return null;
+        if (!signal?.aborted) {
+          setPointsState("error");
+          setPointsError("公示地点データの読み込みに失敗しました。");
+        }
+        return null;
+      } finally {
+        pointsLoadingRef.current = false;
+        pointsRequestRef.current = null;
       }
-      return features;
-    } catch (e) {
-      if ((e as { name?: string }).name === "AbortError") return null;
-      if (!signal?.aborted) {
-        setPointsState("error");
-        setPointsError("公示地点データの読み込みに失敗しました。");
-      }
-      return null;
-    } finally {
-      pointsLoadingRef.current = false;
-    }
+    })();
+    pointsRequestRef.current = request;
+    return request;
   }, []);
 
   // Load areas independent of map
@@ -325,13 +339,16 @@ export function LandPriceMap() {
           }
           updateSelectionSource();
 
-          if (map.getZoom() >= 10) void loadPoints();
+          if (map.getZoom() >= 9) void loadPoints();
         });
 
         const onMoveEnd = () => {
           if (cancelled) return;
+          if (map.getZoom() < 10 && selectionRef.current?.kind === "point") {
+            setSelection(null);
+          }
           applyZoomState(map);
-          if (map.getZoom() >= 10) void loadPoints();
+          if (map.getZoom() >= 9) void loadPoints();
         };
         map.on("moveend", onMoveEnd);
 
@@ -370,6 +387,31 @@ export function LandPriceMap() {
 
         map.on("click", (e: { point: { x: number; y: number } }) => {
           if (cancelled) return;
+          if (pointsLoadedRef.current && map.getZoom() >= 10) {
+            const candidates = map.queryRenderedFeatures(
+              [
+                [e.point.x - 20, e.point.y - 20],
+                [e.point.x + 20, e.point.y + 20],
+              ],
+              { layers: ["points-circle"] },
+            );
+            const nearest = candidates
+              .filter((candidate) => candidate.geometry.type === "Point")
+              .map((candidate) => {
+                const coord = (candidate.geometry as Point).coordinates;
+                const projected = map.project([coord[0], coord[1]]);
+                return {
+                  id: candidate.properties?.id,
+                  distance: Math.hypot(projected.x - e.point.x, projected.y - e.point.y),
+                };
+              })
+              .filter((candidate) => candidate.distance <= 20 && typeof candidate.id === "string")
+              .sort((a, b) => a.distance - b.distance)[0];
+            if (nearest) {
+              setSelection({ kind: "point", id: nearest.id });
+              return;
+            }
+          }
           const layers = [
             "areas-fill",
             "areas-outline",
@@ -394,8 +436,8 @@ export function LandPriceMap() {
           });
         }
 
-        map.on("error", () => {
-          // ignore tile-level errors; areas/points have explicit states
+        map.on("error", (event) => {
+          console.error("地図の読み込みエラー", event.error);
         });
 
         observer = new ResizeObserver(() => {
@@ -443,6 +485,16 @@ export function LandPriceMap() {
     applyZoomState(map);
   }, [points, mapReady, updateSelectionSource, applyZoomState]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    map.setLayoutProperty(
+      "areas-fill",
+      "visibility",
+      showPoints(zoom, pointsState, pointsLoaded) ? "none" : "visible",
+    );
+  }, [zoom, pointsState, pointsLoaded, mapReady]);
+
   // Update selection highlight
   useEffect(() => {
     updateSelectionSource();
@@ -471,6 +523,7 @@ export function LandPriceMap() {
   }, []);
 
   const fitJapan = useCallback(() => {
+    actionRef.current++;
     const map = mapRef.current;
     setSelection(null);
     setPanelOpen(false);
@@ -531,11 +584,13 @@ export function LandPriceMap() {
 
   const zoomToAreaPoints = useCallback(
     async (area: AreaFeature) => {
+      const action = ++actionRef.current;
       let pts = pointsRef.current;
       if (!pointsLoadedRef.current) {
         const loaded = await loadPoints();
         if (loaded) pts = loaded;
       }
+      if (action !== actionRef.current) return;
       const areaPoints = pts.filter((p) => p.properties.code === area.properties.code);
       if (areaPoints.length === 0) return;
       const targetMedian = area.properties.median;
@@ -588,7 +643,7 @@ export function LandPriceMap() {
     return () => window.clearTimeout(t);
   }, [selection]);
 
-  const showPointLayer = zoom >= 10;
+  const showPointLayer = showPoints(zoom, pointsState, pointsLoaded);
   const legendTitle = showPointLayer ? "公示地点の価格" : "市区町村の中央値";
 
   return (
@@ -614,7 +669,7 @@ export function LandPriceMap() {
         </div>
         <div className="map-toolbar-right">
           {areasState === "loading" && <span className="status-pill">行政区域を読み込み中…</span>}
-          {pointsState === "loading" && showPointLayer && (
+          {pointsState === "loading" && zoom >= 10 && (
             <span className="status-pill">公示地点を読み込み中…</span>
           )}
         </div>
@@ -643,7 +698,7 @@ export function LandPriceMap() {
                 </button>
               </div>
             )}
-            {pointsState === "error" && showPointLayer && (
+            {pointsState === "error" && (
               <div className="map-notice map-notice-error" role="status">
                 <span>{pointsError ?? "公示地点データの読み込みに失敗しました。"}</span>
                 <button type="button" className="btn-link" onClick={() => void loadPoints()}>
@@ -657,54 +712,7 @@ export function LandPriceMap() {
               </div>
             )}
 
-            <div
-              className={`legend ${legendOpen ? "is-open" : ""} ${selection ? "has-selection" : ""}`}
-              aria-label="凡例"
-            >
-              <div className="legend-header">
-                <div>
-                  <p className="legend-title">{legendTitle}</p>
-                  <p className="legend-unit">円/㎡</p>
-                </div>
-                <button
-                  type="button"
-                  className="legend-toggle"
-                  onClick={() => setLegendOpen((v) => !v)}
-                  aria-expanded={legendOpen}
-                  aria-controls="legend-body"
-                >
-                  {legendOpen ? "閉じる" : "凡例"}
-                </button>
-              </div>
-              <div id="legend-body" className="legend-body">
-                <ul className="legend-list">
-                  {PRICE_BANDS.map((band) => (
-                    <li key={band.label} className="legend-item">
-                      <span
-                        className="legend-swatch"
-                        style={{ backgroundColor: band.color }}
-                        aria-hidden="true"
-                      />
-                      <span className="legend-label">{band.label}</span>
-                    </li>
-                  ))}
-                  <li className="legend-item">
-                    <span
-                      className="legend-swatch"
-                      style={{ backgroundColor: NO_DATA_COLOR }}
-                      aria-hidden="true"
-                    />
-                    <span className="legend-label">{NO_DATA_LABEL}</span>
-                  </li>
-                </ul>
-              </div>
-              <div className="legend-bar" aria-hidden="true">
-                {PRICE_BANDS.map((band) => (
-                  <span key={band.label} style={{ backgroundColor: band.color }} />
-                ))}
-                <span style={{ backgroundColor: NO_DATA_COLOR }} />
-              </div>
-            </div>
+            <MapLegend title={legendTitle} hasSelection={selection !== null} />
           </div>
 
           {selection && (
