@@ -11,3 +11,7 @@ dist/
 .DS_Store
 next-env.d.ts
 coverage/
+.data/
+public/maplibre/
+.tmp/
+test-results/

@@ -1,31 +1,81 @@
 # 地価マップ
 
-日本の地価を地図で確認するための Next.js アプリです。現在は起動確認用のトップページのみです。
+2026年の地価公示（住宅地）を地図で表示する Web アプリです。市区町村ごとの中央値を全国俯瞰し、拡大すると個別の公示地点を確認できます。
+
+## 概要
+
+- 住宅地（L01_002=000）のみ表示
+- 広域は市区町村（N03_007）単位の中央値、拡大時は公示地点の価格を表示
+- 地域一覧から市区町村/地点を選択可能
+- 地図背景は国土地理院タイル（淡色地図）
 
 ## ローカル開発
 
-Node.js 24.22.1 と pnpm 11.9.0 を使用します。pnpm が未導入の場合は `npm install --global pnpm@11.9.0` で導入できます。
-
-```sh
-pnpm install --frozen-lockfile
+```bash
+pnpm install
 pnpm dev
 ```
 
-[トップページ](http://127.0.0.1:3000) を開きます。画面の編集は `src/app/page.tsx` から始めます。
+`http://127.0.0.1:3000` で確認できます。`dev` / `build` の前に `scripts/copy-maplibre-worker.mjs` が MapLibre の worker（`maplibre-gl-worker.mjs` / `maplibre-gl-shared.mjs`）を `public/maplibre/` へコピーします（生成物）。
 
-現時点では環境変数は不要です。ローカルの設定は Git 管理外の `.env.local` に保存し、秘密情報をブラウザに公開する `NEXT_PUBLIC_` 付きの変数には入れないでください。
+## データ再生成
+
+```bash
+pnpm data:prepare
+```
+
+- 原本:
+  - L01: https://nlftp.mlit.go.jp/ksj/gml/data/L01/L01-26/L01-26_GML.zip
+  - N03: https://nlftp.mlit.go.jp/ksj/gml/data/N03/N03-2026/N03-20260101_GML.zip
+- `.data/` に原本をダウンロード（既存なら再利用）し、SHA-256 を表示
+- L01 の期待 SHA-256: `fad8bbe76d25b682ccf761a492ddc2de001e0345569e044481d62ea84233faf8`（不一致時は警告して続行）
+- 必要ファイルのみ展開後、mapshaper で行政区域を簡略化
+  - 実行コマンド（スクリプト内で表示）:
+    - `node_modules/.bin/mapshaper <N03-20260101.shp> -simplify 2% keep-shapes -filter-fields N03_001,N03_003,N03_004,N03_005,N03_007 -o format=geojson precision=0.0001 .data/n03-simplified.geojson`
+- 加工:
+  - L01 から住宅地のみ抽出（`L01_002 === "000"`）
+  - 市区町村コード（N03_007）ごとに価格中央値と地点数を集計
+  - N03 境界と結合し、`public/data/2026/areas.geojson` / `public/data/2026/points.geojson` を生成（圧縮JSON、一時ファイル経由で原子的に置換）
+- 成功時は件数・中央値・価格帯別件数・未結合コード・欠損区域数・出力サイズ/gzipサイズを表示
+
+## 出典・ライセンス
+
+- 出典: 国土交通省 国土数値情報 地価公示データ（L01-2026）/ 行政区域データ（N03-2026）
+- ライセンス: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)（出典表示により利用・加工可）
+- 背景地図: [国土地理院タイル](https://maps.gsi.go.jp/development/ichiran.html)（出典：国土地理院）
+- 表示する中央値は区域内の公示地点（標準地）の中央値であり、区域内すべての土地価格を表すものではありません。
 
 ## 検証
 
-`pnpm verify` で GitHub Actions と同じ検証をまとめて実行できます。
+```bash
+pnpm verify
+```
 
-| コマンド            | 内容                                       |
-| ------------------- | ------------------------------------------ |
-| `pnpm format`       | Oxfmt で整形                               |
-| `pnpm format:check` | 整形の確認                                 |
-| `pnpm lint`         | Oxlint による静的解析                      |
-| `pnpm type-check`   | Next.js の型生成と TypeScript の型チェック |
-| `pnpm test`         | Vitest の単体テスト                        |
-| `pnpm test:watch`   | 変更時にテストを再実行                     |
-| `pnpm build`        | 本番ビルド                                 |
-| `pnpm start`        | ビルド済みアプリの起動                     |
+個別実行:
+
+```bash
+pnpm run format:check
+pnpm run lint
+pnpm run type-check
+pnpm test
+pnpm build
+```
+
+## E2E
+
+Playwright は `pnpm start` を使うため、先にビルドが必要です。初回のみブラウザの導入が必要です。
+
+```bash
+pnpm build
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+地図タイルとデータ取得は e2e 内で route 差し替えします。
+
+## 制約・メモ
+
+- 価格は 2026年地価公示の住宅地のみ（商業地等は含まない）
+- 中央値は公示地点ベースで、区域内の全宅地価格を代表しない
+- 簡略化した境界は表示用であり、厳密な行政界の参照用途には不向き
+- `public/data/2026/*.geojson` は `pnpm data:prepare` で再生成する
