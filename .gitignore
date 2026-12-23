@@ -16,3 +16,6 @@ public/maplibre/
 .tmp/
 test-results/
 public/data/2026/*.geojson.br
+
+public/data/2026/area-overview.geojson
+public/data/2026/area-detail-*.geojson

@@ -22,7 +22,14 @@ pnpm dev
 
 `http://127.0.0.1:3000` で確認できます。`dev` / `build` の前に `scripts/copy-maplibre-worker.mjs` が MapLibre の worker（`maplibre-gl-worker.mjs` / `maplibre-gl-shared.mjs`）を `public/maplibre/` へコピーします（生成物）。
 
-本番用の `pnpm build` では、`scripts/compress-map-data.mjs` が配信用の `*.geojson.br` を生成します。GeoJSON の更新後は再ビルドしてください。Next.js が `Content-Encoding: br` を付けて配信するため、外部の静的配信サービスを使う場合も同じヘッダーが必要です。開発時は元の GeoJSON を直接読み込みます。
+### 区域の段階的な読み込み
+
+`pnpm dev` と `pnpm build` の起動時に、`scripts/compress-map-data.mjs` が同梱の GeoJSON から表示用ファイルを生成します。データの更新後は開発サーバーを再起動するか、本番用に再ビルドしてください。
+
+- 初回は `area-overview.geojson` で全区域の検索情報・価格と簡略化した境界を表示します。
+- 区域を選択したとき、またはズーム8以上で地図を移動したときに、対象地域の `area-detail-経度-緯度.geojson` を読み込みます。各区域は外接矩形の中心を基準に経緯度1度ごとにまとめ、表示範囲と外接矩形の重なりで取得対象を決めます。全国用に詳細形状を収録した区域は追加配信せず、取得済みの境界はページ内で再利用します。
+- 境界の簡略化には mapshaper の Douglas–Peucker 法を使い、全国用は500m、詳細用は10mを指定しています。面積の変化が全国用で25%、詳細用で2%を超える場合は、一段精細な形状を使用します。詳細用では外接矩形の各端が0.00015度を超えて移動する場合や、所属地点の内外判定が変わる場合も元の形状を維持します。価格・件数・地点の所属は再計算しません。
+- 本番は圧縮済みの `*.geojson.br` を Next.js が `Content-Encoding: br` 付きで配信します。外部の静的配信サービスでも同じヘッダーが必要です。開発時は非圧縮のファイルを使います。
 
 ## データ再生成
 
@@ -110,4 +117,4 @@ pnpm test:e2e
 - 中央値は公示・調査地点ベースで、駅周辺の全宅地価格を代表しない
 - 徒歩15分圏・広域駅圏は直線距離の近似。表示面も近似形状
 - 乗降客数は公表値の集計で、乗換重複や非公開・集計差があり得る
-- `public/data/2026/*.geojson` は `pnpm data:prepare` で再生成する
+- 元の `areas.geojson` と `points.geojson` は `pnpm data:prepare` で再生成する

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node scripts/copy-maplibre-worker.mjs && next dev --hostname 127.0.0.1",
+    "dev": "node scripts/copy-maplibre-worker.mjs && node scripts/compress-map-data.mjs --dev && next dev --hostname 127.0.0.1",
     "build": "node scripts/copy-maplibre-worker.mjs && node scripts/compress-map-data.mjs && next build",
     "start": "next start",
     "lint": "oxlint --nextjs-plugin --react-plugin --deny-warnings src scripts e2e next.config.ts playwright.config.ts vitest.config.ts",

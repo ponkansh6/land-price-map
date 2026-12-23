@@ -1,18 +1,118 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
+import mapshaper from "mapshaper";
+import { detailKey, geometryBounds } from "../src/lib/land-price/area-details.ts";
+import { pointInGeometry, validGeometry } from "../src/lib/land-price/geometry.ts";
+import { isAreasCollection } from "../src/lib/land-price/collections.ts";
 
 const compress = promisify(brotliCompress);
-await Promise.all(
-  ["areas", "points"].map(async (name) => {
-    const path = `public/data/2026/${name}.geojson`;
-    const data = await readFile(path);
-    const encoded = await compress(data, {
-      params: {
-        [constants.BROTLI_PARAM_QUALITY]: 9,
-        [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
-      },
-    });
-    await writeFile(`${path}.br`, encoded);
-  }),
+const dev = process.argv.includes("--dev");
+const dir = "public/data/2026";
+async function publish(name, data) {
+  const path = `${dir}/${name}.geojson`;
+  if (dev) return writeFile(path, data);
+  const encoded = await compress(data, {
+    params: {
+      [constants.BROTLI_PARAM_QUALITY]: 9,
+      [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+    },
+  });
+  await writeFile(`${path}.br`, encoded);
+}
+
+const input = await readFile(`${dir}/areas.geojson`);
+const areas = JSON.parse(input);
+const points = await readFile(`${dir}/points.geojson`);
+const pointsByArea = Object.groupBy(
+  JSON.parse(points).features,
+  (point) => point.properties.areaId,
 );
+if (!isAreasCollection(areas)) throw new Error("区域データの形式が不正です");
+
+// Simplify shared edges together. Keep original properties and order
+// so that search, point validation and fitBounds do not depend on map detail.
+async function simplify(interval, precision) {
+  const output = await mapshaper.applyCommands(
+    `-i areas.geojson -simplify dp interval=${interval}m keep-shapes -o format=geojson precision=${precision} simplified.geojson`,
+    { "areas.geojson": input },
+  );
+  const shapes = JSON.parse(output["simplified.geojson"]).features;
+  return areas.features.map(({ properties }, index) => {
+    const shape = shapes[index];
+    if (shape.properties.areaId !== properties.areaId) throw new Error("区域の順序が一致しません");
+    if (
+      !validGeometry(shape.geometry) ||
+      (properties.kind === "station" && shape.geometry.type !== "Polygon")
+    )
+      return null;
+    return shape.geometry;
+  });
+}
+
+// Compare area ratios in the same coordinate space. A narrow remnant can
+// grow considerably when a hole disappears, even with an unchanged bbox.
+function planarArea(geometry) {
+  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  let total = 0;
+  for (const polygon of polygons) {
+    for (const [index, ring] of polygon.entries()) {
+      let twiceArea = 0;
+      for (let i = 1; i < ring.length; i++) {
+        const [x, y] = ring[i - 1];
+        const [nextX, nextY] = ring[i];
+        twiceArea += (x - nextX) * (y + nextY);
+      }
+      total += ((index === 0 ? 1 : -1) * Math.abs(twiceArea)) / 2;
+    }
+  }
+  return total;
+}
+
+const simplified = await simplify(500, 0.0001);
+const details = await simplify(10, 0.00001);
+const chunks = new Map();
+const overview = areas.features.map(({ properties, geometry }, index) => {
+  const { areaId } = properties;
+  const originalBounds = geometryBounds(geometry);
+  const originalArea = planarArea(geometry);
+  const detail = details[index];
+  // Keep the source when rounding removes a distant island or a thin polygon.
+  if (
+    detail &&
+    Math.abs(planarArea(detail) - originalArea) <= originalArea * 0.02 &&
+    geometryBounds(detail).every((v, i) => Math.abs(v - originalBounds[i]) <= 0.00015) &&
+    (pointsByArea[areaId] ?? []).every(
+      ({ geometry: { coordinates } }) =>
+        pointInGeometry(coordinates, geometry) === pointInGeometry(coordinates, detail),
+    )
+  )
+    geometry = detail;
+  const bbox = geometryBounds(geometry);
+  const coarse = simplified[index];
+  if (
+    !coarse ||
+    Math.abs(planarArea(coarse) - originalArea) > originalArea * 0.25 ||
+    JSON.stringify(coarse) === JSON.stringify(geometry)
+  ) {
+    return { type: "Feature", properties, bbox, geometry, fullResolution: true };
+  }
+  const key = detailKey(bbox);
+  if (!chunks.has(key)) chunks.set(key, []);
+  chunks.get(key).push({ type: "Feature", id: areaId, properties: null, geometry });
+  return { type: "Feature", properties, bbox, geometry: coarse };
+});
+const collection = (features) => ({
+  type: "FeatureCollection",
+  schemaVersion: areas.schemaVersion,
+  features,
+});
+if (!isAreasCollection(collection(overview)))
+  throw new Error("簡略化した区域データの形式が不正です");
+await Promise.all(
+  [...chunks].map(([key, features]) =>
+    publish(`area-detail-${key}`, JSON.stringify(collection(features))),
+  ),
+);
+await publish("area-overview", JSON.stringify(collection(overview)));
+if (!dev) await publish("points", points);

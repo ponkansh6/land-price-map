@@ -12,6 +12,8 @@ import {
 } from "@/lib/land-price/collections";
 import { SCHEMA_VERSION } from "@/lib/land-price/schema";
 import { bandForPrice, formatPrice, NO_DATA_COLOR } from "@/lib/land-price/bands";
+import { hasBounds, type OverviewArea } from "@/lib/land-price/area-details";
+import { createAreaLoader, type DetailState } from "./area-loader";
 import { MapLegend } from "./map-legend";
 import { buildMapStyle, INITIAL_BOUNDS } from "./map-layers";
 
@@ -21,12 +23,11 @@ type Selection = { areaId: string; pointId: string | null; fitBounds?: boolean }
 type LoadState = "idle" | "loading" | "ready" | "error";
 type ListKind = "station" | "outside";
 
-type MaplibreModule = typeof import("maplibre-gl");
 type MapInstance = import("maplibre-gl").Map;
 
 const EMPTY_POINTS: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DATA_SUFFIX = `${process.env.NODE_ENV === "production" ? ".br" : ""}?v=${SCHEMA_VERSION}`;
-const DATA_URL = `/data/2026/areas.geojson${DATA_SUFFIX}`;
+const DATA_URL = `/data/2026/area-overview.geojson${DATA_SUFFIX}`;
 const POINTS_URL = `/data/2026/points.geojson${DATA_SUFFIX}`;
 const PAGE_SIZE = 40;
 
@@ -73,7 +74,7 @@ export function LandPriceMap() {
   const moreRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapInstance | null>(null);
-  const maplibreRef = useRef<MaplibreModule | null>(null);
+  const loaderRef = useRef<ReturnType<typeof createAreaLoader> | null>(null);
   const areasRef = useRef<AreaFeature[]>([]);
   const pointsRef = useRef<PointFeature[]>([]);
   const pointsLoadedRef = useRef(false);
@@ -81,10 +82,11 @@ export function LandPriceMap() {
   const selectionRef = useRef<Selection>(null);
   const reducedMotionRef = useRef(false);
 
-  const [areas, setAreas] = useState<AreaFeature[]>([]);
+  const [areas, setAreas] = useState<OverviewArea[]>([]);
   const [points, setPoints] = useState<PointFeature[]>([]);
   const [pointsLoaded, setPointsLoaded] = useState(false);
   const [areasState, setAreasState] = useState<LoadState>("loading");
+  const [detailState, setDetailState] = useState<DetailState>("idle");
   const [areasError, setAreasError] = useState<string | null>(null);
   const [pointsState, setPointsState] = useState<LoadState>("idle");
   const [pointsError, setPointsError] = useState<string | null>(null);
@@ -214,8 +216,23 @@ export function LandPriceMap() {
       return;
     }
     const a = areasRef.current.find((x) => x.properties.areaId === sel.areaId);
-    src.setData(a ? { type: "FeatureCollection", features: [a] } : EMPTY_POINTS);
+    const geometry = loaderRef.current?.geometries.get(sel.areaId) ?? a?.geometry;
+    src.setData(
+      geometry
+        ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry }] }
+        : EMPTY_POINTS,
+    );
   }, [mapReady]);
+
+  const refreshDetails = useCallback((map: MapInstance) => {
+    const loader = loaderRef.current;
+    if (!loader) return;
+    const b = map.getBounds();
+    loader.refresh(
+      map.getZoom() >= 8 ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null,
+      selectionRef.current?.areaId,
+    );
+  }, []);
 
   const applyZoomState = useCallback((map: MapInstance) => {
     setZoom(map.getZoom());
@@ -230,6 +247,7 @@ export function LandPriceMap() {
       const json: unknown = await res.json();
       if (!isAreasCollection(json)) throw new Error("区域データの形式が不正です");
       const features = json.features;
+      if (!features.every(hasBounds)) throw new Error("区域の範囲が不正です");
       if (!signal?.aborted) {
         setAreas(features);
         setAreasState("ready");
@@ -307,7 +325,6 @@ export function LandPriceMap() {
           ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
           workerUrlSet = true;
         }
-        maplibreRef.current = ml;
         const container = containerRef.current;
         if (!container) return;
         const map = new ml.Map({
@@ -334,6 +351,7 @@ export function LandPriceMap() {
         map.on("moveend", () => {
           if (cancelled) return;
           applyZoomState(map);
+          refreshDetails(map);
         });
         map.on("click", (e: { point: { x: number; y: number } }) => {
           if (cancelled) return;
@@ -388,7 +406,7 @@ export function LandPriceMap() {
       if (localMap) localMap.remove();
       if (mapRef.current === localMap) mapRef.current = null;
     };
-  }, [applyZoomState, setQuery]);
+  }, [applyZoomState, refreshDetails, setQuery]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -402,13 +420,23 @@ export function LandPriceMap() {
         features: areas.map(
           ({ geometry, properties: { kind, areaId, displayCount, displayMedian } }) => ({
             type: "Feature",
+            id: areaId,
             geometry,
             properties: { kind, areaId, displayCount, displayMedian },
           }),
         ),
       })
       .then(() => {
-        if (active) setAreasDrawn(true);
+        if (!active) return;
+        setAreasDrawn(true);
+        loaderRef.current = createAreaLoader(
+          areas,
+          source,
+          DATA_SUFFIX,
+          setDetailState,
+          updateSelectionSource,
+        );
+        refreshDetails(map);
       })
       .catch(() => {
         if (active)
@@ -417,8 +445,14 @@ export function LandPriceMap() {
     updateSelectionSource();
     return () => {
       active = false;
+      loaderRef.current?.dispose();
+      loaderRef.current = null;
     };
-  }, [areas, mapReady, updateSelectionSource]);
+  }, [areas, mapReady, refreshDetails, updateSelectionSource]);
+
+  useEffect(() => {
+    if (mapRef.current) refreshDetails(mapRef.current);
+  }, [selectedAreaId, refreshDetails]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -510,21 +544,12 @@ export function LandPriceMap() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !selection?.fitBounds || !selectedArea) return;
-    const area = selectedArea;
     map.resize();
-    const ml = maplibreRef.current;
-    if (!ml) return;
-    const bounds = new ml.LngLatBounds();
-    const polys =
-      area.geometry.type === "Polygon" ? [area.geometry.coordinates] : area.geometry.coordinates;
-    for (const poly of polys)
-      for (const ring of poly) for (const coord of ring) bounds.extend(coord as [number, number]);
-    if (!bounds.isEmpty())
-      map.fitBounds(bounds, {
-        padding: { top: 70, left: 48, right: 48, bottom: 40 },
-        maxZoom: 12.5,
-        duration: reducedMotionRef.current ? 0 : 800,
-      });
+    map.fitBounds(selectedArea.bbox, {
+      padding: { top: 70, left: 48, right: 48, bottom: 40 },
+      maxZoom: 12.5,
+      duration: reducedMotionRef.current ? 0 : 800,
+    });
   }, [mapReady, selectedArea, selection]);
 
   const selectPoint = useCallback(
@@ -642,6 +667,23 @@ export function LandPriceMap() {
                 <p className="status-pill" role="status">
                   地点データを読み込んでいます…
                 </p>
+              )}
+              {detailState === "loading" && pointsState !== "loading" && (
+                <p className="status-pill" role="status">
+                  区域の境界を読み込んでいます…
+                </p>
+              )}
+              {detailState === "error" && (
+                <div className="status-pill status-pill-error" role="alert">
+                  <span>一部の境界を取得できず、簡略表示しています。</span>
+                  <button
+                    type="button"
+                    className="status-pill-action"
+                    onClick={() => loaderRef.current?.retry()}
+                  >
+                    再試行
+                  </button>
+                </div>
               )}
               {areasState === "error" && (
                 <div className="status-pill status-pill-error" role="alert">
