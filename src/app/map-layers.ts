@@ -10,6 +10,8 @@ export const INITIAL_BOUNDS: [[number, number], [number, number]] = [
 ];
 
 export function buildMapStyle(): Record<string, unknown> {
+  const stationOutlineOpacity = ["interpolate", ["linear"], ["zoom"], 8, 0, 10, 0.35, 12, 0.95];
+
   return {
     version: 8,
     sources: {
@@ -94,9 +96,9 @@ export function buildMapStyle(): Record<string, unknown> {
         filter: ["==", ["get", "kind"], "wide"],
         paint: {
           "line-color": "#173d36",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.4, 8, 1.1, 12, 2],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 10, 1, 12, 2],
           "line-dasharray": [2.5, 1.8],
-          "line-opacity": 0.95,
+          "line-opacity": stationOutlineOpacity,
         },
       },
       {
@@ -106,8 +108,8 @@ export function buildMapStyle(): Record<string, unknown> {
         filter: ["==", ["get", "kind"], "station"],
         paint: {
           "line-color": "#173d36",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.3, 8, 0.9, 12, 1.7],
-          "line-opacity": 0.95,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.4, 10, 0.8, 12, 1.7],
+          "line-opacity": stationOutlineOpacity,
         },
       },
       {
