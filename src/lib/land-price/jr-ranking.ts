@@ -10,6 +10,12 @@ export type RankedStation = Station & {
 type RankStats = { jrGroups: number; excludedRows: number };
 type RankResult = { stations: RankedStation[]; stats: RankStats };
 
+export type PassengerTotal = { stationId: string; name: string; passengers: number };
+
+/** S12_005: 1/2 = JR, 3/4/5 = non-JR (verified on S12-25). Unknown values stop generation. */
+export const JR_COMPANIES: ReadonlySet<number> = new Set([1, 2]);
+export const NON_JR_COMPANIES: ReadonlySet<number> = new Set([3, 4, 5]);
+
 type UnknownRecord = Record<string, unknown>;
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null;
@@ -36,11 +42,16 @@ function isSafeNonNegativeInt(value: unknown): value is number {
   );
 }
 
-export function rankJrStations(
+/**
+ * Sum representative, has-data rows per station group for the given
+ * companies. Non-representative / no-data / zero rows are excluded and
+ * counted; invalid values on valid rows stop generation with diagnostics.
+ */
+function collectTotals(
   input: unknown,
-  stations: Station[],
-  limit = JR_STATION_LIMIT,
-): RankResult {
+  companies: ReadonlySet<number>,
+  label: string,
+): { totals: Map<string, { name: string; passengers: number }>; excludedRows: number } {
   if (!isRecord(input) || input.type !== "FeatureCollection" || !Array.isArray(input.features)) {
     throw new Error("不正な乗降客数データ: FeatureCollectionではない");
   }
@@ -55,7 +66,13 @@ export function rankJrStations(
     }
     const p = feature.properties;
     const company = p.S12_005;
-    if (company !== 1 && company !== 2) continue; // JR only
+    if (
+      typeof company !== "number" ||
+      (!JR_COMPANIES.has(company) && !NON_JR_COMPANIES.has(company))
+    ) {
+      throw new Error(`未知の事業者区分です: S12_005=${String(company)}`);
+    }
+    if (!companies.has(company)) continue;
 
     const representative = p.S12_058;
     const hasData = p.S12_059;
@@ -63,13 +80,7 @@ export function rankJrStations(
     const id = toId(p.S12_001g);
     const name = typeof p.S12_001 === "string" ? p.S12_001.trim() : "";
 
-    // missing rows / non-representative / no-data rows are excluded with count
     if (representative !== 1 || hasData !== 1) {
-      // valid-missing row may have null id; still count as excluded
-      if (hasData !== 1 && (passengers === null || passengers === 0)) {
-        excludedRows++;
-        continue;
-      }
       excludedRows++;
       continue;
     }
@@ -78,29 +89,54 @@ export function rankJrStations(
       throw new Error(`不正な乗降客数: ${id ?? "ID欠落"} (${String(passengers)})`);
     }
     if (passengers <= 0) {
-      // positive-only candidates; zero is not a candidate
       excludedRows++;
       continue;
     }
     if (!id) {
-      throw new Error("JR乗降客数データにID欠落の有効行があります");
+      throw new Error(`${label}乗降客数データにID欠落の有効行があります`);
     }
     if (!name) {
-      throw new Error(`JR乗降客数データに駅名欠落があります: ${id}`);
+      throw new Error(`${label}乗降客数データに駅名欠落があります: ${id}`);
     }
 
     const existing = totals.get(id);
     if (existing) {
       if (existing.name !== name) {
-        throw new Error(`JR乗降客数データの駅名が不一致です: ${id} (${existing.name} / ${name})`);
+        throw new Error(
+          `${label}乗降客数データの駅名が不一致です: ${id} (${existing.name} / ${name})`,
+        );
       }
-      existing.passengers += passengers;
+      const sum = existing.passengers + passengers;
+      if (!Number.isSafeInteger(sum)) {
+        throw new Error(`${label}乗降客数の合算が安全な整数を超えました: ${id}`);
+      }
+      existing.passengers = sum;
     } else {
       totals.set(id, { name, passengers });
     }
   }
+  return { totals, excludedRows };
+}
 
-  const stationById = new Map(stations.map((s) => [s.stationId, s]));
+/** Non-JR passenger totals per station group (no top-N cut). */
+export function nonJrPassengerTotals(input: unknown): {
+  totals: PassengerTotal[];
+  excludedRows: number;
+} {
+  const { totals, excludedRows } = collectTotals(input, NON_JR_COMPANIES, "非JR");
+  return {
+    totals: [...totals.entries()].map(([stationId, v]) => ({ stationId, ...v })),
+    excludedRows,
+  };
+}
+
+export function rankJrStations(
+  input: unknown,
+  stations: Station[],
+  limit = JR_STATION_LIMIT,
+): RankResult {
+  const { totals, excludedRows } = collectTotals(input, JR_COMPANIES, "JR");
+
   const ranked = [...totals.entries()]
     .map(([stationId, v]) => ({ stationId, ...v }))
     .filter((v) => v.passengers > 0)
@@ -111,6 +147,7 @@ export function rankJrStations(
   }
 
   const top = ranked.slice(0, limit);
+  const stationById = new Map(stations.map((s) => [s.stationId, s]));
   const result: RankedStation[] = top.map((item, index) => {
     const station = stationById.get(item.stationId);
     if (!station) {

@@ -1,15 +1,9 @@
 import { pointInGeometry } from "./geometry.ts";
 import type { Municipality } from "./municipalities.ts";
 
-/** Plan 06: no wide zone for stations in these prefectures. */
+/** Plan 07: no wide zone for stations in Tokyo only. */
 export const WIDE_EXCLUDED_PREFECTURES: ReadonlySet<string> = new Set([
-  "12", // 千葉県
   "13", // 東京都
-  "14", // 神奈川県
-  "23", // 愛知県
-  "26", // 京都府
-  "27", // 大阪府
-  "40", // 福岡県
 ]);
 
 /**
@@ -20,6 +14,8 @@ export const WIDE_EXCLUDED_PREFECTURES: ReadonlySet<string> = new Set([
 export const STATION_PREFECTURE_EXCEPTIONS: Readonly<Record<string, string>> = {
   // 四ツ谷駅: 東京都新宿区四谷1丁目 (simplified N03 boundary misses the point)
   "003728": "13",
+  // 大井競馬場前駅: 東京都品川区八潮2丁目 (coastal point outside simplified N03)
+  "004251": "13",
 };
 
 type StationLike = { stationId: string; stationName: string; coordinates: [number, number] };

@@ -22,17 +22,15 @@ const station = (id: string, coordinates: [number, number]) => ({
   coordinates,
 });
 
-test("除外7都府県と対象県", () => {
-  expect([...WIDE_EXCLUDED_PREFECTURES].sort()).toEqual(["12", "13", "14", "23", "26", "27", "40"]);
-  const prefs = new Map([
-    ["a", "01"],
-    ["b", "11"],
-    ["c", "28"],
-    ["d", "41"],
-    ["e", "13"],
-    ["f", "27"],
-  ]);
-  expect([...wideStationIds(prefs)].sort()).toEqual(["a", "b", "c", "d"]);
+test("東京都のみ除外し、残り46道府県は広域対象", () => {
+  expect([...WIDE_EXCLUDED_PREFECTURES]).toEqual(["13"]);
+  const prefs = new Map(
+    Array.from({ length: 47 }, (_, i) => [`s${i + 1}`, String(i + 1).padStart(2, "0")]),
+  );
+  const wide = wideStationIds(prefs);
+  expect(wide.size).toBe(46);
+  expect(wide.has("s13")).toBe(false);
+  for (const pref of [12, 14, 23, 26, 27, 40]) expect(wide.has(`s${pref}`)).toBe(true);
 });
 
 test("穴・飛び地・同県境界・複数県・未解決を区別する", () => {

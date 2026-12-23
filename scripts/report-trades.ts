@@ -6,8 +6,9 @@ import {
   extractPrefecturalPoints,
   extractResidentialPoints,
 } from "../src/lib/land-price/data.ts";
-import { extractJrStations } from "../src/lib/land-price/jr-stations.ts";
-import { rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
+import { extractJrStations, extractNonJrStations } from "../src/lib/land-price/jr-stations.ts";
+import { nonJrPassengerTotals, rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
+import { selectStations } from "../src/lib/land-price/station-selection.ts";
 import { buildZones } from "../src/lib/land-price/jr-zones.ts";
 import { parseMunicipalities } from "../src/lib/land-price/municipalities.ts";
 import { JR_STATION_LIMIT } from "../src/lib/land-price/schema.ts";
@@ -21,12 +22,10 @@ const EXTRACTED_DIR = path.join(DATA_DIR, "extracted");
 async function main(): Promise<void> {
   const readJson = async (name: string) =>
     JSON.parse(await readFile(path.join(EXTRACTED_DIR, name), "utf8")) as unknown;
-  const stations = extractJrStations(await readJson("N02-25_Station.geojson"));
-  const ranked = rankJrStations(
-    await readJson("S12-25_NumberOfPassengers.geojson"),
-    stations,
-    JR_STATION_LIMIT,
-  );
+  const n02Raw = await readJson("N02-25_Station.geojson");
+  const s12Raw = await readJson("S12-25_NumberOfPassengers.geojson");
+  const stations = extractJrStations(n02Raw);
+  const ranked = rankJrStations(s12Raw, stations, JR_STATION_LIMIT);
   const deduped = dedupePoints(
     extractResidentialPoints(await readJson("L01-26.geojson")),
     extractPrefecturalPoints(await readJson("L02-26.geojson")),
@@ -34,11 +33,21 @@ async function main(): Promise<void> {
   const municipalities = parseMunicipalities(
     JSON.parse(await readFile(path.join(DATA_DIR, "n03-simplified.geojson"), "utf8")) as unknown,
   );
-  const zones = buildZones(ranked.stations, municipalities, deduped.points);
+  const selection = selectStations({
+    jrRanked: ranked.stations,
+    jrStationIds: new Set(stations.map((s) => s.stationId)),
+    nonJrTotals: nonJrPassengerTotals(s12Raw).totals,
+    nonJrStations: extractNonJrStations(n02Raw),
+    municipalities,
+  });
+  console.log(
+    `[select] stations=${selection.stations.length} adoptedNonJr=${selection.audit.adoptedNonJr} wideTarget=${selection.wideIds.size}`,
+  );
+  const zones = buildZones(selection.stations, municipalities, deduped.points, selection.wideIds);
   const inputs = await loadTradeInputs(ROOT);
   const outcome = await runSupplement({
     root: ROOT,
-    stations: ranked.stations,
+    stations: selection.stations,
     municipalities,
     points: zones.points,
     inputs,

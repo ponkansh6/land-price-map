@@ -16,15 +16,12 @@ import {
 } from "../src/lib/land-price/data.ts";
 import { isAreasCollection, isPointsCollection } from "../src/lib/land-price/collections.ts";
 import { publishPair } from "../src/lib/land-price/publish.ts";
-import { extractJrStations } from "../src/lib/land-price/jr-stations.ts";
-import { rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
+import { extractJrStations, extractNonJrStations } from "../src/lib/land-price/jr-stations.ts";
+import { nonJrPassengerTotals, rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
 import { buildZones } from "../src/lib/land-price/jr-zones.ts";
 import { parseMunicipalities } from "../src/lib/land-price/municipalities.ts";
 import { JR_STATION_LIMIT } from "../src/lib/land-price/schema.ts";
-import {
-  resolveStationPrefectures,
-  wideStationIds,
-} from "../src/lib/land-price/station-prefectures.ts";
+import { selectStations } from "../src/lib/land-price/station-selection.ts";
 import { applySupplement, loadTradeInputs, runSupplement } from "./trade-data.ts";
 
 const ROOT = process.cwd();
@@ -189,6 +186,29 @@ async function main(): Promise<void> {
     `[rank] JR groups=${ranked.stats.jrGroups} excludedRows=${ranked.stats.excludedRows} top${JR_STATION_LIMIT}=${ranked.stations.length}`,
   );
 
+  // Plan 07: add qualifying non-JR stations; wide zones everywhere but Tokyo.
+  const municipalities = parseMunicipalities(
+    JSON.parse(await readFile(simplifiedPath, "utf8")) as unknown,
+  );
+  console.log(`[municipalities] count=${municipalities.length}`);
+  const nonJr = nonJrPassengerTotals(s12Raw);
+  const selection = selectStations({
+    jrRanked: ranked.stations,
+    jrStationIds: new Set(stations.map((s) => s.stationId)),
+    nonJrTotals: nonJr.totals,
+    nonJrStations: extractNonJrStations(n02Raw),
+    municipalities,
+  });
+  const selectedStations = selection.stations;
+  const wideIds = selection.wideIds;
+  console.log(
+    `[select] threshold=${selection.audit.threshold} (${selection.audit.thresholdStationId}) ` +
+      `nonJrGroups=${selection.audit.nonJrGroups} belowOrEqual=${selection.audit.excludedBelowOrEqual} ` +
+      `sameIdAsJr=${selection.audit.excludedSameIdAsJr} tokyo=${selection.audit.excludedTokyo} ` +
+      `nearJr=${selection.audit.excludedNearJr} adoptedNonJr=${selection.audit.adoptedNonJr} ` +
+      `stations=${selectedStations.length} wideTarget=${wideIds.size}`,
+  );
+
   const l01Points = extractResidentialPoints(l01Raw);
   const l02Points = extractPrefecturalPoints(l02Raw);
   console.log(`[points] L01 residential=${l01Points.length} L02 residential=${l02Points.length}`);
@@ -202,17 +222,8 @@ async function main(): Promise<void> {
     );
   }
 
-  const municipalities = parseMunicipalities(
-    JSON.parse(await readFile(simplifiedPath, "utf8")) as unknown,
-  );
-  console.log(`[municipalities] count=${municipalities.length}`);
-  const prefectures = resolveStationPrefectures(ranked.stations, municipalities);
-  const wideIds = wideStationIds(prefectures);
-  console.log(
-    `[wide] targetStations=${wideIds.size} excludedStations=${ranked.stations.length - wideIds.size}`,
-  );
   const zonesStart = Date.now();
-  const zones = buildZones(ranked.stations, municipalities, deduped.points, wideIds);
+  const zones = buildZones(selectedStations, municipalities, deduped.points, wideIds);
   console.log(
     `[zones] buildZonesMs=${Date.now() - zonesStart} distanceCalculations=${zones.distanceCalculations} ` +
       `omittedWide=${zones.omittedWide.join(",") || "none"} omittedOutside=${zones.omittedOutside.join(",") || "none"}`,
@@ -223,7 +234,7 @@ async function main(): Promise<void> {
   const tradeInputs = await loadTradeInputs(ROOT);
   const supplement = await runSupplement({
     root: ROOT,
-    stations: ranked.stations,
+    stations: selectedStations,
     municipalities,
     points: zones.points,
     inputs: tradeInputs,

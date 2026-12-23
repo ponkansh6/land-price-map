@@ -1,6 +1,22 @@
 export type Station = { stationId: string; stationName: string; coordinates: [number, number] };
 
+/** N02_002: 1/2 = JR, 3/4/5 = non-JR (verified on N02-25). Unknown kinds are neither. */
+export const JR_KINDS: ReadonlySet<string> = new Set(["1", "2"]);
+export const NON_JR_KINDS: ReadonlySet<string> = new Set(["3", "4", "5"]);
+
 export function extractJrStations(input: unknown): Station[] {
+  return extractStations(input, JR_KINDS, "JR駅がありません");
+}
+
+export function extractNonJrStations(input: unknown): Station[] {
+  return extractStations(input, NON_JR_KINDS, "非JR駅がありません");
+}
+
+function extractStations(
+  input: unknown,
+  kinds: ReadonlySet<string>,
+  emptyMessage: string,
+): Station[] {
   const collection = input as {
     type?: string;
     features?: Array<{
@@ -19,7 +35,7 @@ export function extractJrStations(input: unknown): Station[] {
   >();
   for (const feature of collection.features) {
     const p = feature.properties;
-    if (p.N02_002 !== "1" && p.N02_002 !== "2") continue;
+    if (!kinds.has(p.N02_002)) continue;
     const id = p.N02_005g,
       code = p.N02_005c,
       name = p.N02_005;
@@ -70,7 +86,7 @@ export function extractJrStations(input: unknown): Station[] {
       }
     }
   }
-  if (!groups.size) throw new Error("JR駅がありません");
+  if (!groups.size) throw new Error(emptyMessage);
   return [...groups]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([stationId, group]) => {

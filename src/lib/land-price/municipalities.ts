@@ -59,6 +59,37 @@ function intersects(a: BBox, b: BBox): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 }
 
+/**
+ * Snap coordinates to a ~1cm grid and drop degenerate rings. Display
+ * geometry is approximate; used only to retry a failed clipping.
+ */
+export function snapMultiPolygon(
+  coordinates: MultiPolygon["coordinates"],
+  factor = 1e7,
+): MultiPolygon["coordinates"] {
+  const snap = (value: number) => Math.round(value * factor) / factor;
+  const cleanRing = (ring: number[][]): number[][] | null => {
+    const out: number[][] = [];
+    for (const [x, y] of ring) {
+      const point = [snap(x), snap(y)];
+      const last = out[out.length - 1];
+      if (!last || last[0] !== point[0] || last[1] !== point[1]) out.push(point);
+    }
+    if (out.length > 1) {
+      const first = out[0];
+      const last = out[out.length - 1];
+      if (first[0] !== last[0] || first[1] !== last[1]) out.push([...first]);
+    }
+    return out.length >= 4 ? out : null;
+  };
+  const result: MultiPolygon["coordinates"] = [];
+  for (const polygon of coordinates) {
+    const rings = polygon.map(cleanRing).filter((r): r is number[][] => r !== null);
+    if (rings.length > 0 && polygon[0] && cleanRing(polygon[0])) result.push(rings);
+  }
+  return result;
+}
+
 export function cutMunicipalities(
   municipalities: Municipality[],
   cutters: { areaId: string; geometry: Polygon | MultiPolygon }[],
@@ -75,19 +106,42 @@ export function cutMunicipalities(
       continue;
     }
     let result: MultiPolygon["coordinates"];
-    try {
+    const cutAll = (factor: number | null): MultiPolygon["coordinates"] => {
       // Sequential differences: one multi-cutter call hits sweep-line
       // failures on the many-vertex wide-zone shapes.
-      result = (
+      let current = (
         muni.geometry.type === "Polygon" ? [muni.geometry.coordinates] : muni.geometry.coordinates
       ) as MultiPolygon["coordinates"];
+      if (factor) current = snapMultiPolygon(current, factor);
       for (const c of candidates) {
-        if (result.length === 0) break;
-        result = polygonClipping.difference(
-          result as never,
-          c.geometry.coordinates as never,
+        if (current.length === 0) break;
+        const cutter =
+          c.geometry.type === "Polygon" ? [c.geometry.coordinates] : c.geometry.coordinates;
+        current = polygonClipping.difference(
+          current as never,
+          (factor
+            ? snapMultiPolygon(cutter as MultiPolygon["coordinates"], factor)
+            : cutter) as never,
         ) as MultiPolygon["coordinates"];
+        if (factor) current = snapMultiPolygon(current, factor);
       }
+      return current;
+    };
+    try {
+      // Dense areas can hit sweep-line failures; retry on coarser grids
+      // (display geometry is approximate, ~1m at the last step).
+      let lastError: unknown;
+      result = [];
+      for (const factor of [null, 1e7, 1e6, 1e5] as const) {
+        try {
+          result = cutAll(factor);
+          lastError = undefined;
+          break;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (lastError) throw lastError;
     } catch (error) {
       throw new Error(
         `駅圏の切り抜きに失敗しました: ${muni.code} 候補=${candidates.map((c) => c.areaId).join(",")} ${error instanceof Error ? error.message : String(error)}`,

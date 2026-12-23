@@ -518,7 +518,7 @@ export function LandPriceMap() {
             駅・市区町村
           </button>
           <p className="map-toolbar-note">
-            JR上位800駅の徒歩15分圏、一部駅の広域駅圏（45分以内）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと詳細を確認できます。
+            JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏、東京都外の対象駅の広域駅圏（15分超〜45分）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと詳細を確認できます。
           </p>
         </div>
       </div>
@@ -609,7 +609,7 @@ export function LandPriceMap() {
                     {selectedArea.properties.kind !== "outside" ? (
                       <>
                         <p className="detail-area-kicker">
-                          {selectedArea.properties.rank}位 ・{" "}
+                          対象駅内{selectedArea.properties.rank}位 ・{" "}
                           {selectedArea.properties.passengersPerDay.toLocaleString("ja-JP")}人/日（
                           {selectedArea.properties.passengerYear}年度）
                         </p>

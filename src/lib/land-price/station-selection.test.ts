@@ -1,0 +1,169 @@
+import { expect, test } from "vitest";
+import type { RankedStation } from "./jr-ranking";
+import type { Station } from "./jr-stations";
+import type { Municipality } from "./municipalities";
+import { isNearBasisJr, selectStations } from "./station-selection";
+
+const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [
+  [x0, y0],
+  [x1, y0],
+  [x1, y1],
+  [x0, y1],
+  [x0, y0],
+];
+const municipalities: Municipality[] = [
+  {
+    code: "13101",
+    name: "東京",
+    geometry: { type: "Polygon", coordinates: [rect(139.5, 35.5, 139.9, 35.9)] },
+  },
+  {
+    code: "12101",
+    name: "千葉",
+    geometry: { type: "Polygon", coordinates: [rect(139.9, 35, 142, 37)] },
+  },
+];
+const ranked = (
+  stationId: string,
+  stationName: string,
+  coordinates: [number, number],
+  passengersPerDay: number,
+  rank: number,
+): RankedStation => ({
+  stationId,
+  stationName,
+  coordinates,
+  passengersPerDay,
+  rank,
+  passengerYear: 2024,
+});
+const station = (
+  stationId: string,
+  stationName: string,
+  coordinates: [number, number],
+): Station => ({
+  stationId,
+  stationName,
+  coordinates,
+});
+
+test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外し表示順位を振り直す", () => {
+  const jrRanked = [
+    ranked("000001", "A", [139.7, 35.7], 10000, 1),
+    ranked("000002", "B", [140.1, 35.7], 6362, 2),
+  ];
+  const totals = [
+    { stationId: "000003", name: "C", passengers: 6361 },
+    { stationId: "000004", name: "D", passengers: 6362 },
+    { stationId: "000005", name: "E", passengers: 6363 },
+    { stationId: "000006", name: "F", passengers: 9000 },
+    { stationId: "000002", name: "B", passengers: 12000 },
+    { stationId: "000007", name: "G", passengers: 8000 },
+    { stationId: "000008", name: "H", passengers: 7000 },
+  ];
+  const nonJrStations = [
+    station("000003", "C", [141.5, 36.5]),
+    station("000004", "D", [141.6, 36.5]),
+    station("000005", "E", [141.0, 36.5]),
+    station("000006", "F", [139.75, 35.75]),
+    station("000002", "B", [140.1, 35.7]),
+    station("000007", "G", [140.1, 35.718]),
+    station("000008", "H", [141.0, 36.5045]),
+  ];
+  const args = {
+    jrRanked,
+    jrStationIds: new Set(["000001", "000002", "000099"]),
+    nonJrTotals: totals,
+    nonJrStations,
+    municipalities,
+  };
+  const result = selectStations(args);
+  expect(result.stations.map((s) => [s.rank, s.stationName, s.passengersPerDay])).toEqual([
+    [1, "A", 10000],
+    [2, "H", 7000],
+    [3, "E", 6363],
+    [4, "B", 6362],
+  ]);
+  expect([...result.wideIds].sort()).toEqual(["000002", "000005", "000008"]);
+  expect(result.audit).toMatchObject({
+    threshold: 6362,
+    excludedBelowOrEqual: 2,
+    excludedSameIdAsJr: 1,
+    excludedTokyo: 1,
+    excludedNearJr: 1,
+    adoptedNonJr: 2,
+  });
+  expect(result.audit.nearJr[0]?.jrStationId).toBe("000002");
+  // input order does not change the result; JR ranks are not mutated
+  const reversed = selectStations({
+    ...args,
+    nonJrTotals: [...totals].reverse(),
+    nonJrStations: [...nonJrStations].reverse(),
+  });
+  expect(reversed.stations.map((s) => s.stationId)).toEqual(
+    result.stations.map((s) => s.stationId),
+  );
+  expect(jrRanked.map((s) => s.rank)).toEqual([1, 2]);
+});
+
+test("距離境界: 3,600m以内は除外、超えれば採用", () => {
+  expect(isNearBasisJr(1199)).toBe(true);
+  expect(isNearBasisJr(1200)).toBe(true);
+  expect(isNearBasisJr(1201)).toBe(true);
+  expect(isNearBasisJr(3600)).toBe(true);
+  expect(isNearBasisJr(3600.01)).toBe(false);
+});
+
+test("JR800駅＋非JR2駅で802駅を返す（結合後に800で切らない）", () => {
+  const jrRanked = Array.from({ length: 800 }, (_, i) =>
+    ranked(String(i + 1).padStart(6, "0"), `駅${i + 1}`, [130 + i * 0.01, 30], 10000 - i, i + 1),
+  );
+  const big: Municipality[] = [
+    {
+      code: "12101",
+      name: "千葉",
+      geometry: { type: "Polygon", coordinates: [rect(129, 29, 145, 40)] },
+    },
+  ];
+  const result = selectStations({
+    jrRanked,
+    jrStationIds: new Set(jrRanked.map((s) => s.stationId)),
+    nonJrTotals: [
+      { stationId: "900001", name: "X", passengers: 20000 },
+      { stationId: "900002", name: "Y", passengers: 19000 },
+    ],
+    nonJrStations: [station("900001", "X", [130, 36]), station("900002", "Y", [131, 36])],
+    municipalities: big,
+  });
+  expect(result.stations).toHaveLength(802);
+  expect(result.stations[0]?.stationName).toBe("X");
+  expect(result.wideIds.size).toBe(802);
+});
+
+test("追加0件ならJR駅を維持し、候補のN02欠落・駅名不一致は失敗する", () => {
+  const jrRanked = [ranked("000001", "A", [140.1, 35.7], 10000, 1)];
+  const base = {
+    jrRanked,
+    jrStationIds: new Set(["000001"]),
+    municipalities,
+  };
+  expect(
+    selectStations({ ...base, nonJrTotals: [], nonJrStations: [] }).stations.map(
+      (s) => s.stationId,
+    ),
+  ).toEqual(["000001"]);
+  expect(() =>
+    selectStations({
+      ...base,
+      nonJrTotals: [{ stationId: "000002", name: "B", passengers: 20000 }],
+      nonJrStations: [],
+    }),
+  ).toThrow("000002");
+  expect(() =>
+    selectStations({
+      ...base,
+      nonJrTotals: [{ stationId: "000002", name: "B", passengers: 20000 }],
+      nonJrStations: [station("000002", "C", [141, 36.5])],
+    }),
+  ).toThrow("000002");
+});

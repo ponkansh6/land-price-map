@@ -5,7 +5,9 @@ import Home from "./page";
 test("トップページをサーバー側で描画できる", () => {
   const html = renderToStaticMarkup(<Home />);
   expect(html).toContain("<h1>地価マップ</h1>");
-  expect(html).toContain("JR乗降客数上位800駅");
+  expect(html).toContain("JR上位800駅と条件を満たす私鉄・地下鉄など");
+  expect(html).toContain("東京都外の非JR駅は、JR800位の乗降客数を超え");
+  expect(html).not.toContain("指定7都府県");
   expect(html).not.toContain("地価データを地図で表示します。");
 });
 

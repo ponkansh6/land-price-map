@@ -15,7 +15,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number) => ({
 
 const areas = {
   type: "FeatureCollection",
-  schemaVersion: 6,
+  schemaVersion: 7,
   features: [
     {
       type: "Feature",
@@ -226,7 +226,7 @@ function point(
 }
 const points = {
   type: "FeatureCollection",
-  schemaVersion: 6,
+  schemaVersion: 7,
   features: [
     point("L01:p1", "00001", "A市中央1丁目", 100000, "L01", "station:000001", [139.75, 35.7]),
     point("L02:p2", "00002", "B市駅前2丁目", 300000, "L02", "station:000001", [139.8, 35.72]),
@@ -382,7 +382,7 @@ test("v5データはエラーになり再取得で復旧する", async ({ page }
   await page.unroute("**/data/2026/areas.geojson*");
   await page.route("**/data/2026/areas.geojson*", async (route) => {
     calls += 1;
-    const body = calls === 1 ? { ...areas, schemaVersion: 5 } : areas;
+    const body = calls === 1 ? { ...areas, schemaVersion: 6 } : areas;
     return route.fulfill({
       status: 200,
       contentType: "application/json",

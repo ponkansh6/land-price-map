@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { rankJrStations } from "./jr-ranking";
+import { nonJrPassengerTotals, rankJrStations } from "./jr-ranking";
 import type { Station } from "./jr-stations";
 
 function row(overrides: Record<string, unknown> = {}) {
@@ -129,5 +129,25 @@ describe("rankJrStations", () => {
       1,
     );
     expect(stations).toHaveLength(1);
+  });
+});
+
+describe("nonJrPassengerTotals", () => {
+  test("非JR代表行を合算し、JR・非代表・欠測・0は足さない", () => {
+    const input = collection([
+      row({ S12_005: 3, S12_061: 4000 }),
+      row({ S12_005: 4, S12_061: 3000 }),
+      row({ S12_005: 2, S12_061: 9999 }),
+      row({ S12_005: 5, S12_058: 0, S12_061: 9999 }),
+      row({ S12_005: 5, S12_059: 0, S12_061: null }),
+      row({ S12_001: "池袋", S12_001g: "003701", S12_005: 3, S12_061: 0 }),
+    ]);
+    const { totals } = nonJrPassengerTotals(input);
+    expect(totals).toEqual([{ stationId: "003700", name: "新宿", passengers: 7000 }]);
+  });
+
+  test("未知の事業者区分は失敗する", () => {
+    expect(() => nonJrPassengerTotals(collection([row({ S12_005: 9 })]))).toThrow(/S12_005/);
+    expect(() => rankJrStations(collection([row({ S12_005: 9 })]), [], 1)).toThrow(/S12_005/);
   });
 });

@@ -1,5 +1,5 @@
 export const JR_STATION_LIMIT = 800;
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export type Assignment =
   | { kind: "station"; areaId: string; stationId: string; stationName: string }

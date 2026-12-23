@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cutMunicipalities, parseMunicipalities } from "./municipalities";
+import { cutMunicipalities, parseMunicipalities, snapMultiPolygon } from "./municipalities";
 
 function feature(props: Record<string, unknown>, geometry: unknown) {
   return { type: "Feature", properties: props, geometry };
@@ -171,4 +171,28 @@ test("閉じていない行政界リングを拒否する", () => {
       ],
     }),
   ).toThrow(/形状.*01101/);
+});
+
+test("snapMultiPolygonは座標を丸め、退化した環を落とす", () => {
+  const snapped = snapMultiPolygon([
+    [
+      [
+        [139.123456789, 35.0],
+        [139.123456789, 35.0],
+        [139.2, 35.0],
+        [139.2, 35.1],
+        [139.123456789, 35.0],
+      ],
+    ],
+    [
+      [
+        [139.0, 35.0],
+        [139.0, 35.0],
+        [139.0, 35.0],
+      ],
+    ],
+  ]);
+  expect(snapped).toHaveLength(1);
+  expect(snapped[0]?.[0]?.[0]).toEqual([139.1234568, 35]);
+  expect(snapped[0]?.[0]).toHaveLength(4);
 });

@@ -103,7 +103,7 @@ test("取引数の矛盾・区域種別違反・旧版混在を拒否する", ()
     isAreasCollection(stationArea({ count: 3, l01Count: 3, median: 100000, displayCount: 6 })),
   ).toBe(false);
   expect(isAreasCollection(stationArea({ tradeAdjustment: "none" }))).toBe(false);
-  expect(isAreasCollection({ ...stationArea({}), schemaVersion: 5 })).toBe(false);
+  expect(isAreasCollection({ ...stationArea({}), schemaVersion: 6 })).toBe(false);
   const outside = structuredClone(areas);
   outside.features[0].properties.tradeCount = 1;
   expect(isAreasCollection(outside)).toBe(false);
