@@ -7,7 +7,7 @@ import { cutMunicipalities, type Municipality } from "./municipalities.ts";
 import { outsideAreaId, stationAreaId, wideAreaId, type Assignment, type Stats } from "./schema.ts";
 
 export const WALK_RADIUS_METERS = 1200;
-export const WIDE_RADIUS_METERS = 3600;
+export const WIDE_RADIUS_METERS = 4800;
 
 export type StationAreaProperties = Stats & {
   kind: "station";
@@ -231,7 +231,7 @@ function bboxIntersects(a: BBox, b: BBox): boolean {
 }
 
 /**
- * Wide-zone display geometry: 16-gon of radius 3,600m split by bisectors
+ * Wide-zone display geometry: 16-gon of radius 4,800m split by bisectors
  * against other wide-eligible stations only, then every inner station zone
  * (including excluded stations' and its own) cut out. Null when fully covered.
  */
@@ -300,7 +300,7 @@ export function buildZones(
   const wideStations = rankedStations.filter((st) => wideEligible.has(st.stationId));
   // 0.1-degree grid: at Japanese latitudes a cell is >= ~7.7km wide in
   // longitude and ~11km in latitude, so the 3x3 neighborhood always covers
-  // the 3,600m wide radius.
+  // the 4,800m wide radius.
   const grid = new Map<string, RankedStation[]>();
   const cellKey = (lon: number, lat: number) => `${Math.floor(lon * 10)},${Math.floor(lat * 10)}`;
   for (const station of rankedStations) {

@@ -53,7 +53,7 @@ export function MapLegend({ title, hasSelection }: { title: string; hasSelection
           </li>
           <li className="legend-item">
             <span className="legend-line legend-line-dashed" aria-hidden="true" />
-            <span className="legend-label">広域駅圏 15分超〜45分以内</span>
+            <span className="legend-label">広域駅圏 15分超〜60分以内</span>
           </li>
           <li className="legend-item">
             <span className="legend-line legend-line-thin" aria-hidden="true" />

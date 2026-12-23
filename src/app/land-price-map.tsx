@@ -518,7 +518,7 @@ export function LandPriceMap() {
             駅・市区町村
           </button>
           <p className="map-toolbar-note">
-            JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏、東京都外の対象駅の広域駅圏（15分超〜45分）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと詳細を確認できます。
+            JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏、東京都外の対象駅の広域駅圏（15分超〜60分）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと詳細を確認できます。
           </p>
         </div>
       </div>
@@ -655,7 +655,7 @@ export function LandPriceMap() {
                       type="button"
                       className={`btn btn-secondary ${selectedArea.properties.kind === "wide" ? "is-active" : ""}`}
                       aria-pressed={selectedArea.properties.kind === "wide"}
-                      aria-label={`${selectedArea.properties.stationName}駅 15分超〜45分`}
+                      aria-label={`${selectedArea.properties.stationName}駅 15分超〜60分`}
                       onClick={() =>
                         focusArea(
                           selectedArea.properties.kind === "wide"
@@ -664,7 +664,7 @@ export function LandPriceMap() {
                         )
                       }
                     >
-                      15分超〜45分
+                      15分超〜60分
                     </button>
                   </div>
                 )}
@@ -725,7 +725,7 @@ export function LandPriceMap() {
                     {selectedArea.properties.kind === "outside"
                       ? "この市区町村の駅圏外には、2026年の住宅地データはありません。"
                       : selectedArea.properties.kind === "wide"
-                        ? "この駅の広域駅圏（徒歩15分超〜45分相当）には、2026年の住宅地データはありません。"
+                        ? "この駅の広域駅圏（徒歩15分超〜60分相当）には、2026年の住宅地データはありません。"
                         : "この駅の徒歩15分相当圏内に、2026年の住宅地データはありません。"}
                   </p>
                 )}
@@ -875,7 +875,7 @@ export function LandPriceMap() {
                     const name =
                       area.properties.kind === "outside"
                         ? area.properties.name
-                        : `${area.properties.stationName}駅 ${area.properties.kind === "wide" ? "15分超〜45分" : "15分以内"}`;
+                        : `${area.properties.stationName}駅 ${area.properties.kind === "wide" ? "15分超〜60分" : "15分以内"}`;
                     return (
                       <button
                         type="button"
@@ -917,7 +917,7 @@ export function LandPriceMap() {
                       </span>
                       <span className="area-bands">
                         {bandButton(a, wide ? "15分以内" : null)}
-                        {wide && bandButton(wide, "15分超〜45分")}
+                        {wide && bandButton(wide, "15分超〜60分")}
                       </span>
                     </li>
                   );

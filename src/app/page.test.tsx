@@ -18,6 +18,9 @@ test("出典と加工内容が読める", () => {
   expect(html).toContain("CC BY 4.0");
   expect(html).toContain("2024年度");
   expect(html).toContain("直線1.2km");
+  expect(html).toContain("15分超〜60分");
+  expect(html).toContain("1.2km超〜4.8km");
+  expect(html).toContain("対象JR駅から4.8km以内");
   expect(html).toContain("公示1月1日");
   expect(html).toContain("基準地7月1日");
   expect(html).toContain("中央値");

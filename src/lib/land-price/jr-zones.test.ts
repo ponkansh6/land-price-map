@@ -153,7 +153,8 @@ test("広域: 距離境界と除外駅", () => {
   expect(classifyDistance(1200, true)).toBe("inside");
   expect(classifyDistance(1200.01, true)).toBe("wide");
   expect(classifyDistance(3600, true)).toBe("wide");
-  expect(classifyDistance(3600.01, true)).toBe("outside");
+  expect(classifyDistance(4800, true)).toBe("wide");
+  expect(classifyDistance(4800.01, true)).toBe("outside");
   expect(classifyDistance(1200.01, false)).toBe("outside");
   expect(classifyDistance(2000, false)).toBe("outside");
 });
@@ -186,24 +187,25 @@ test("広域: 単独駅の中央値・件数と除外時の対照", () => {
     point("L01:p2", "11001", 100000, at(1500)),
     point("L02:p3", "11001", 300000, at(3000), "L02"),
     point("L01:p4", "11001", 700000, at(4000)),
+    point("L01:p5", "11001", 800000, at(4900)),
   ];
   const wide = buildZones([s], munis, points, new Set(["000001"]));
   const byId = new Map(wide.areas.map((f) => [f.properties.areaId, f.properties]));
   expect(byId.get("station:000001")).toMatchObject({ count: 1, median: 900000 });
   expect(byId.get("wide:000001")).toMatchObject({
     kind: "wide",
-    count: 2,
-    median: 200000,
-    l01Count: 1,
+    count: 3,
+    median: 300000,
+    l01Count: 2,
     l02Count: 1,
     tradeCount: 0,
   });
-  expect(byId.get("outside:11001")).toMatchObject({ count: 1, median: 700000 });
-  expect(wide.stationCount + wide.wideCount + wide.outsideCount).toBe(4);
+  expect(byId.get("outside:11001")).toMatchObject({ count: 1, median: 800000 });
+  expect(wide.stationCount + wide.wideCount + wide.outsideCount).toBe(5);
   const excluded = buildZones([s], munis, points, new Set());
   const byId2 = new Map(excluded.areas.map((f) => [f.properties.areaId, f.properties]));
   expect(byId2.has("wide:000001")).toBe(false);
-  expect(byId2.get("outside:11001")).toMatchObject({ count: 3, median: 300000 });
+  expect(byId2.get("outside:11001")).toMatchObject({ count: 4, median: 500000 });
 });
 
 test("広域: 面は内側をくり抜き、圏外は両方をくり抜く", () => {

@@ -67,7 +67,7 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
     station("000005", "E", [141.0, 36.5]),
     station("000006", "F", [139.75, 35.75]),
     station("000002", "B", [140.1, 35.7]),
-    station("000007", "G", [140.1, 35.718]),
+    station("000007", "G", [140.1, 35.74]),
     station("000008", "H", [141.0, 36.5045]),
   ];
   const args = {
@@ -94,6 +94,8 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
     adoptedNonJr: 2,
   });
   expect(result.audit.nearJr[0]?.jrStationId).toBe("000002");
+  expect(result.audit.nearJr[0]?.distanceMeters).toBeGreaterThan(3600);
+  expect(result.audit.nearJr[0]?.distanceMeters).toBeLessThan(4800);
   // input order does not change the result; JR ranks are not mutated
   const reversed = selectStations({
     ...args,
@@ -106,12 +108,13 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
   expect(jrRanked.map((s) => s.rank)).toEqual([1, 2]);
 });
 
-test("距離境界: 3,600m以内は除外、超えれば採用", () => {
+test("距離境界: 4,800m以内は除外、超えれば採用", () => {
   expect(isNearBasisJr(1199)).toBe(true);
   expect(isNearBasisJr(1200)).toBe(true);
   expect(isNearBasisJr(1201)).toBe(true);
   expect(isNearBasisJr(3600)).toBe(true);
-  expect(isNearBasisJr(3600.01)).toBe(false);
+  expect(isNearBasisJr(4800)).toBe(true);
+  expect(isNearBasisJr(4800.01)).toBe(false);
 });
 
 test("JR800駅＋非JR2駅で802駅を返す（結合後に800で切らない）", () => {

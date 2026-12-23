@@ -25,7 +25,7 @@ export type StationSelection = {
   audit: SelectionAudit;
 };
 
-/** Plan 07 §3.2.2: within this distance of a basis JR station, exclude. */
+/** Plan 07 §3.2.2: exclude stations within the full JR wide-zone radius. */
 export function isNearBasisJr(distanceMeters: number): boolean {
   return distanceMeters <= WIDE_RADIUS_METERS;
 }
@@ -33,7 +33,7 @@ export function isNearBasisJr(distanceMeters: number): boolean {
 /**
  * Plan 07: keep every JR top-N station; add non-JR stations outside Tokyo
  * whose passengers exceed the JR Nth station, excluding stations sharing a
- * JR station-group ID and stations within 3,600m of a non-Tokyo JR top-N
+ * JR station-group ID and stations within 4,800m of a non-Tokyo JR top-N
  * station (the wide-zone basis set, fixed before additions). Exclusion
  * reasons are counted without overlap in the order passengers, same ID,
  * Tokyo, proximity. Display ranks are reassigned over all adopted stations.

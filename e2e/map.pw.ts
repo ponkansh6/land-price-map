@@ -15,7 +15,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number) => ({
 
 const areas = {
   type: "FeatureCollection",
-  schemaVersion: 7,
+  schemaVersion: 8,
   features: [
     {
       type: "Feature",
@@ -226,7 +226,7 @@ function point(
 }
 const points = {
   type: "FeatureCollection",
-  schemaVersion: 7,
+  schemaVersion: 8,
   features: [
     point("L01:p1", "00001", "A市中央1丁目", 100000, "L01", "station:000001", [139.75, 35.7]),
     point("L02:p2", "00002", "B市駅前2丁目", 300000, "L02", "station:000001", [139.8, 35.72]),
@@ -382,7 +382,7 @@ test("v5データはエラーになり再取得で復旧する", async ({ page }
   await page.unroute("**/data/2026/areas.geojson*");
   await page.route("**/data/2026/areas.geojson*", async (route) => {
     calls += 1;
-    const body = calls === 1 ? { ...areas, schemaVersion: 6 } : areas;
+    const body = calls === 1 ? { ...areas, schemaVersion: 7 } : areas;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -533,7 +533,7 @@ test("駅Sの広域駅圏へ一覧と詳細から切り替え、地点詳細か�
   await page.goto("/");
   await page.getByRole("button", { name: "駅・市区町村" }).click();
   await page.getByLabel("駅名で絞り込み").fill("S");
-  await page.getByRole("button", { name: "S駅 15分超〜45分", exact: true }).first().click();
+  await page.getByRole("button", { name: "S駅 15分超〜60分", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "S駅（広域駅圏）" })).toBeVisible();
   await expect(page.getByText("広域駅圏の住宅地中央値")).toBeVisible();
   await expect(page.getByText("50,000 円/㎡").first()).toBeVisible();
