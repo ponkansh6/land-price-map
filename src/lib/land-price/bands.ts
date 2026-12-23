@@ -5,13 +5,14 @@ export type PriceBand = {
 };
 
 export const PRICE_BANDS: readonly PriceBand[] = [
-  { min: 0, label: "3未満", color: "#2166AC" },
-  { min: 30000, label: "3以上5未満", color: "#67A9CF" },
-  { min: 50000, label: "5以上10未満", color: "#66C2A5" },
+  { min: 0, label: "2未満", color: "#2166AC" },
+  { min: 20000, label: "2以上4未満", color: "#67A9CF" },
+  { min: 40000, label: "4以上6未満", color: "#1B9E89" },
+  { min: 60000, label: "6以上8未満", color: "#66C2A5" },
+  { min: 80000, label: "8以上10未満", color: "#B8E186" },
   { min: 100000, label: "10以上20未満", color: "#FEE08B" },
   { min: 200000, label: "20以上50未満", color: "#FDAE61" },
-  { min: 500000, label: "50以上100未満", color: "#F46D43" },
-  { min: 1000000, label: "100以上", color: "#9E0142" },
+  { min: 500000, label: "50以上", color: "#9E0142" },
 ] as const;
 
 export const NO_DATA_COLOR = "#D5DBD9";
