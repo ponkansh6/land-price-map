@@ -262,6 +262,9 @@ test.beforeEach(async ({ page }) => {
 test("初期表示で凡例と一覧入口が見える", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "地価マップ" })).toBeVisible();
+  const map = await page.getByRole("application").boundingBox();
+  const legend = await page.getByRole("region", { name: "凡例" }).boundingBox();
+  expect(legend!.y).toBeGreaterThanOrEqual(map!.y + map!.height);
   await expect(
     page.getByText("駅圏・広域駅圏・駅圏外の住宅地中央値（一部は土地取引を含む参考値）", {
       exact: true,
@@ -425,6 +428,11 @@ test("スマホで区域を選ぶと詳細が開き、Escapeで地図に戻っ�
   await muniButton(page, "A県A市").click();
   const heading = page.getByRole("heading", { name: "A県A市" });
   await expect(heading).toBeInViewport();
+  await expect(page.locator(".panel-backdrop")).toHaveCount(0);
+  const detail = await page.getByRole("region", { name: "区域の詳細" }).boundingBox();
+  expect(detail!.y).toBeGreaterThan(844 / 2);
+  expect(detail!.y + detail!.height).toBeCloseTo(844, 0);
+  await expect(page.getByRole("application")).toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(heading).toBeHidden();
   await open.click();
@@ -460,33 +468,45 @@ test("80件を超える自治体でも最安の地点まで選択できる", asy
   await expect(page.locator(".point-detail-price")).toHaveText("29,960 円/㎡");
 });
 
-test("全国表示で地図の圏外面をクリックしても地点を取得する", async ({ page }) => {
-  const a = areas.features[2];
-  await page.route("**/data/2026/areas.geojson*", (route) =>
-    route.fulfill({
-      json: {
-        ...areas,
-        features: [{ ...a, geometry: rect(110, 15, 160, 55) }],
-      },
-    }),
-  );
-  await page.route("**/data/2026/points.geojson*", (route) =>
-    route.fulfill({
-      json: {
-        ...points,
-        features: points.features.filter((p) => p.properties.areaId === "outside:00001"),
-      },
-    }),
-  );
-  await page.goto("/");
-  const canvas = page.locator(".maplibregl-canvas");
-  await expect(async () => {
-    await canvas.click({ timeout: 1500 });
-    await expect(page.getByRole("heading", { name: "A県A市" })).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 8000 });
-  await expect(page.getByRole("button", { name: /A市南4丁目/ })).toBeVisible();
-});
-
+for (const touch of [false, true]) {
+  test.describe(touch ? "スマホ" : "PC", () => {
+    test.use({ hasTouch: touch });
+    test("全国表示で地図の圏外面を選ぶと画面下部に詳細が出る", async ({ page }) => {
+      if (touch) await page.setViewportSize({ width: 390, height: 844 });
+      const a = areas.features[2];
+      await page.route("**/data/2026/areas.geojson*", (route) =>
+        route.fulfill({
+          json: {
+            ...areas,
+            features: [{ ...a, geometry: rect(110, 15, 160, 55) }],
+          },
+        }),
+      );
+      await page.route("**/data/2026/points.geojson*", (route) =>
+        route.fulfill({
+          json: {
+            ...points,
+            features: points.features.filter((p) => p.properties.areaId === "outside:00001"),
+          },
+        }),
+      );
+      await page.goto("/");
+      const canvas = page.locator(".maplibregl-canvas");
+      await expect(async () => {
+        if (touch) await canvas.tap({ timeout: 1500 });
+        else await canvas.click({ timeout: 1500 });
+        await expect(page.getByRole("heading", { name: "A県A市" })).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 8000 });
+      const detail = page.getByRole("region", { name: "区域の詳細" });
+      await expect(detail.getByRole("button", { name: /A市南4丁目/ })).toBeVisible();
+      await expect(page).toHaveURL("/");
+      await expect(page.locator(".panel-backdrop")).toHaveCount(0);
+      const box = (await detail.boundingBox())!;
+      expect(box.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+      expect(box.y + box.height).toBeCloseTo(page.viewportSize()!.height, 0);
+    });
+  });
+}
 test("区域の内訳と合わない地点データを部分表示せず再試行できる", async ({ page }) => {
   await page.route(
     "**/data/2026/points.geojson*",

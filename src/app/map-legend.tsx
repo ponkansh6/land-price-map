@@ -3,13 +3,10 @@
 import { useState } from "react";
 import { NO_DATA_COLOR, NO_DATA_LABEL, PRICE_BANDS } from "@/lib/land-price/bands";
 
-export function MapLegend({ title, hasSelection }: { title: string; hasSelection: boolean }) {
+export function MapLegend({ title }: { title: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div
-      className={`legend ${open ? "is-open" : ""} ${hasSelection ? "has-selection" : ""}`}
-      aria-label="凡例"
-    >
+    <section className={`legend ${open ? "is-open" : ""}`} aria-label="凡例">
       <div className="legend-header">
         <div>
           <p className="legend-title">{title}</p>
@@ -68,6 +65,6 @@ export function MapLegend({ title, hasSelection }: { title: string; hasSelection
         ))}
         <span style={{ backgroundColor: NO_DATA_COLOR }} />
       </div>
-    </div>
+    </section>
   );
 }

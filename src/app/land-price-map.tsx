@@ -89,6 +89,7 @@ export function LandPriceMap() {
   const [mapReady, setMapReady] = useState(false);
   const [zoom, setZoom] = useState(5);
   const [selection, setSelection] = useState<Selection>(null);
+  const [detailHidden, setDetailHidden] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [listKind, setListKind] = useState<ListKind>("station");
@@ -96,7 +97,7 @@ export function LandPriceMap() {
   const listButtonRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const detailCloseRef = useRef<HTMLButtonElement | null>(null);
-  const prevSelectionRef = useRef<Selection>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
 
   const reducedMotion = usePrefersReducedMotion();
   useEffect(() => {
@@ -328,11 +329,12 @@ export function LandPriceMap() {
             hits.find((h) => h.layer.id === "outside-fill");
           const props = hit?.properties;
           if (hit && props?.areaId) {
+            setDetailHidden(false);
             setSelection({
               areaId: props.areaId,
               pointId: hit.layer.id === "points-circle" ? props.id : null,
             });
-            setPanelOpen(compactLayout());
+            setPanelOpen(false);
             setListKind(props.kind === "outside" ? "outside" : "station");
             setQuery("");
             return;
@@ -409,6 +411,10 @@ export function LandPriceMap() {
           listButtonRef.current?.focus();
           return;
         }
+        if (compactLayout()) {
+          setDetailHidden(true);
+          return;
+        }
         setSelection((prev) => (prev?.pointId ? { areaId: prev.areaId, pointId: null } : null));
       }
     };
@@ -433,8 +439,9 @@ export function LandPriceMap() {
   }, []);
 
   const focusArea = useCallback((areaId: string) => {
+    setDetailHidden(false);
     setSelection({ areaId, pointId: null });
-    setPanelOpen(compactLayout());
+    setPanelOpen(false);
     const area = areasRef.current.find((a) => a.properties.areaId === areaId);
     if (!area) return;
     setListKind(area.properties.kind === "outside" ? "outside" : "station");
@@ -473,6 +480,7 @@ export function LandPriceMap() {
       panelRef.current?.querySelector("input")?.focus();
       return;
     }
+    setDetailHidden(false);
     setPanelOpen(true);
   };
   const closePanel = () => {
@@ -485,15 +493,16 @@ export function LandPriceMap() {
   }, [panelOpen]);
 
   useEffect(() => {
-    const prev = prevSelectionRef.current;
-    prevSelectionRef.current = selection;
-    if (!selection) return;
-    const changed = !prev || prev.areaId !== selection.areaId || prev.pointId !== selection.pointId;
-    if (!changed) return;
-    if (panelRef.current) panelRef.current.scrollTop = 0;
-    const t = window.setTimeout(() => detailCloseRef.current?.focus(), 0);
-    return () => window.clearTimeout(t);
-  }, [selection]);
+    const detail = detailRef.current;
+    const canvas = containerRef.current;
+    if (!selection || !detail || !canvas || detailHidden) return;
+    detail.scrollTop = 0;
+    // Keep the selected location visible above the bottom panel.
+    const mapBox = canvas.getBoundingClientRect();
+    const overlap = mapBox.bottom - detail.getBoundingClientRect().top;
+    if (overlap > 0 && mapBox.top > 0) window.scrollBy(0, Math.min(overlap, mapBox.top));
+    detailCloseRef.current?.focus({ preventScroll: true });
+  }, [selection, detailHidden]);
 
   const showPointLayer = showPoints(zoom, pointsState, pointsLoaded);
   const legendTitle = showPointLayer
@@ -518,7 +527,7 @@ export function LandPriceMap() {
             駅・市区町村
           </button>
           <p className="map-toolbar-note">
-            JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏、東京都外の対象駅の広域駅圏（15分超〜60分）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと詳細を確認できます。
+            JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏、東京都外の対象駅の広域駅圏（15分超〜60分）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと画面下部に詳細が表示されます。
           </p>
         </div>
       </div>
@@ -569,15 +578,227 @@ export function LandPriceMap() {
                 </p>
               )}
             </div>
-            <MapLegend title={legendTitle} hasSelection={selection !== null} />
           </div>
+          {selection && selectedArea && (
+            <section
+              hidden={detailHidden}
+              ref={detailRef}
+              className="detail-card"
+              aria-label="区域の詳細"
+            >
+              <div className="detail-card-head">
+                <div>
+                  {selectedArea.properties.kind !== "outside" ? (
+                    <>
+                      <p className="detail-area-kicker">
+                        対象駅内{selectedArea.properties.rank}位 ・{" "}
+                        {selectedArea.properties.passengersPerDay.toLocaleString("ja-JP")}人/日（
+                        {selectedArea.properties.passengerYear}年度）
+                      </p>
+                      <h2 className="detail-area-name">
+                        {selectedArea.properties.stationName}駅
+                        {selectedArea.properties.kind === "wide" ? "（広域駅圏）" : ""}
+                      </h2>
+                    </>
+                  ) : (
+                    <>
+                      <h2 className="detail-area-name">{selectedArea.properties.name}</h2>
+                    </>
+                  )}
+                </div>
+                <button
+                  ref={detailCloseRef}
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setSelection(null)}
+                  aria-label="選択を解除"
+                >
+                  選択解除
+                </button>
+              </div>
+              {selectedPoint && (
+                <div className="point-detail">
+                  <div className="point-detail-head">
+                    <p className="point-detail-label">地点の詳細</p>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() =>
+                        setSelection({
+                          areaId: selectedArea.properties.areaId,
+                          pointId: null,
+                        })
+                      }
+                    >
+                      区域の詳細に戻る
+                    </button>
+                  </div>
+                  <p className="point-detail-price">
+                    {formatPrice(selectedPoint.properties.price)}
+                  </p>
+                  <p className="point-detail-address">{selectedPoint.properties.address}</p>
+                  <dl className="point-detail-meta">
+                    <div>
+                      <dt>出典</dt>
+                      <dd>{sourceLabel(selectedPoint.properties.source)}</dd>
+                    </div>
+                    <div>
+                      <dt>評価日</dt>
+                      <dd>{selectedPoint.properties.valuationDate}</dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
+              {selectedArea.properties.kind !== "outside" && (selectedWide || selectedInner) && (
+                <div className="band-switch" role="group" aria-label="距離帯の切替">
+                  <button
+                    type="button"
+                    className={`btn btn-secondary ${selectedArea.properties.kind === "station" ? "is-active" : ""}`}
+                    aria-pressed={selectedArea.properties.kind === "station"}
+                    aria-label={`${selectedArea.properties.stationName}駅 15分以内`}
+                    onClick={() =>
+                      focusArea(
+                        selectedArea.properties.kind === "station"
+                          ? selectedArea.properties.areaId
+                          : selectedInner!.properties.areaId,
+                      )
+                    }
+                  >
+                    15分以内
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-secondary ${selectedArea.properties.kind === "wide" ? "is-active" : ""}`}
+                    aria-pressed={selectedArea.properties.kind === "wide"}
+                    aria-label={`${selectedArea.properties.stationName}駅 15分超〜60分`}
+                    onClick={() =>
+                      focusArea(
+                        selectedArea.properties.kind === "wide"
+                          ? selectedArea.properties.areaId
+                          : selectedWide!.properties.areaId,
+                      )
+                    }
+                  >
+                    15分超〜60分
+                  </button>
+                </div>
+              )}
+              <dl className="detail-stats">
+                <div className="detail-stat">
+                  <dt>
+                    {selectedArea.properties.tradeCount > 0
+                      ? "参考中央値"
+                      : selectedArea.properties.kind === "outside"
+                        ? "駅圏外の住宅地中央値"
+                        : selectedArea.properties.kind === "wide"
+                          ? "広域駅圏の住宅地中央値"
+                          : "住宅地中央値"}
+                  </dt>
+                  <dd>
+                    {selectedArea.properties.displayMedian === null
+                      ? selectedArea.properties.kind === "outside"
+                        ? "駅圏外の住宅地データなし"
+                        : selectedArea.properties.kind === "wide"
+                          ? "広域駅圏の住宅地データなし"
+                          : "住宅地データなし"
+                      : formatYen(selectedArea.properties.displayMedian)}
+                  </dd>
+                </div>
+                <div className="detail-stat">
+                  <dt>{selectedArea.properties.tradeCount > 0 ? "内訳" : "地点数"}</dt>
+                  <dd>
+                    {selectedArea.properties.tradeCount > 0
+                      ? selectedArea.properties.count === 0
+                        ? `公示・基準地なし・取引${selectedArea.properties.tradeCount}件`
+                        : `公示${selectedArea.properties.l01Count}地点・基準地${selectedArea.properties.l02Count}地点・取引${selectedArea.properties.tradeCount}件`
+                      : pointCountLabel(selectedArea.properties)}
+                  </dd>
+                </div>
+              </dl>
+              {selectedArea.properties.tradeCount > 0 && (
+                <>
+                  <p className="detail-note">
+                    {selectedArea.properties.count === 0
+                      ? "公示・基準地のみ: なし"
+                      : `公示・基準地のみ: ${formatYen(selectedArea.properties.median!)}`}
+                  </p>
+                  <p className="detail-note">
+                    公的地点が少ないため、{tradePeriodLabel(selectedArea.properties)}
+                    の住宅地の土地取引（宅地・土地）を含めた参考値です。
+                    {tradeAdjustmentLabel(selectedArea.properties)}
+                    。取引の位置は町名の代表点による近似で、取引は点表示されません。
+                  </p>
+                </>
+              )}
+              {selectedArea.properties.tradeCount === 0 &&
+                selectedArea.properties.count > 0 &&
+                selectedArea.properties.count <= 2 && (
+                  <p className="detail-note">少数地点の参考値です。</p>
+                )}
+              {selectedArea.properties.displayCount === 0 && (
+                <p className="detail-note">
+                  {selectedArea.properties.kind === "outside"
+                    ? "この市区町村の駅圏外には、2026年の住宅地データはありません。"
+                    : selectedArea.properties.kind === "wide"
+                      ? "この駅の広域駅圏（徒歩15分超〜60分相当）には、2026年の住宅地データはありません。"
+                      : "この駅の徒歩15分相当圏内に、2026年の住宅地データはありません。"}
+                </p>
+              )}
+
+              {!selectedPoint && (
+                <div className="point-list-wrap">
+                  <div className="point-list-head">
+                    <p className="point-list-title">公示・基準地</p>
+                    <p className="point-list-note">
+                      {pointsState === "loading"
+                        ? "読み込み中…"
+                        : pointsState === "error"
+                          ? "地点データを取得できませんでした"
+                          : `${selectedPoints.length}件`}
+                    </p>
+                  </div>
+                  {pointsState === "error" && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => void loadPoints()}
+                    >
+                      再試行
+                    </button>
+                  )}
+                  {selectedPoints.length > 0 && (
+                    <ul key={selectedArea.properties.areaId} className="point-list">
+                      {selectedPoints.map((p) => (
+                        <li key={p.properties.id}>
+                          <button
+                            type="button"
+                            className="point-item"
+                            onClick={() => selectPoint(p.properties.id)}
+                          >
+                            <span className="point-item-price">
+                              {formatYen(p.properties.price)}
+                            </span>
+                            <span className="point-item-address">{p.properties.address}</span>
+                            <span className="point-item-meta">
+                              {sourceLabel(p.properties.source)}・{p.properties.valuationDate}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+          <MapLegend title={legendTitle} />
         </div>
 
         <aside
           ref={panelRef}
           id="area-panel"
           className={`detail-panel ${panelOpen ? "is-open" : ""}`}
-          aria-label="区域の詳細"
+          aria-label="駅・市区町村の一覧"
         >
           <div className="detail-header">
             <p className="detail-eyebrow">
@@ -602,212 +823,7 @@ export function LandPriceMap() {
           </div>
 
           <div className="detail-body">
-            {selection && selectedArea ? (
-              <div className="detail-card">
-                <div className="detail-card-head">
-                  <div>
-                    {selectedArea.properties.kind !== "outside" ? (
-                      <>
-                        <p className="detail-area-kicker">
-                          対象駅内{selectedArea.properties.rank}位 ・{" "}
-                          {selectedArea.properties.passengersPerDay.toLocaleString("ja-JP")}人/日（
-                          {selectedArea.properties.passengerYear}年度）
-                        </p>
-                        <h2 className="detail-area-name">
-                          {selectedArea.properties.stationName}駅
-                          {selectedArea.properties.kind === "wide" ? "（広域駅圏）" : ""}
-                        </h2>
-                      </>
-                    ) : (
-                      <>
-                        <h2 className="detail-area-name">{selectedArea.properties.name}</h2>
-                      </>
-                    )}
-                  </div>
-                  <button
-                    ref={detailCloseRef}
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => setSelection(null)}
-                    aria-label="選択を解除"
-                  >
-                    選択解除
-                  </button>
-                </div>
-                {selectedArea.properties.kind !== "outside" && (selectedWide || selectedInner) && (
-                  <div className="band-switch" role="group" aria-label="距離帯の切替">
-                    <button
-                      type="button"
-                      className={`btn btn-secondary ${selectedArea.properties.kind === "station" ? "is-active" : ""}`}
-                      aria-pressed={selectedArea.properties.kind === "station"}
-                      aria-label={`${selectedArea.properties.stationName}駅 15分以内`}
-                      onClick={() =>
-                        focusArea(
-                          selectedArea.properties.kind === "station"
-                            ? selectedArea.properties.areaId
-                            : selectedInner!.properties.areaId,
-                        )
-                      }
-                    >
-                      15分以内
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-secondary ${selectedArea.properties.kind === "wide" ? "is-active" : ""}`}
-                      aria-pressed={selectedArea.properties.kind === "wide"}
-                      aria-label={`${selectedArea.properties.stationName}駅 15分超〜60分`}
-                      onClick={() =>
-                        focusArea(
-                          selectedArea.properties.kind === "wide"
-                            ? selectedArea.properties.areaId
-                            : selectedWide!.properties.areaId,
-                        )
-                      }
-                    >
-                      15分超〜60分
-                    </button>
-                  </div>
-                )}
-                <dl className="detail-stats">
-                  <div className="detail-stat">
-                    <dt>
-                      {selectedArea.properties.tradeCount > 0
-                        ? "参考中央値"
-                        : selectedArea.properties.kind === "outside"
-                          ? "駅圏外の住宅地中央値"
-                          : selectedArea.properties.kind === "wide"
-                            ? "広域駅圏の住宅地中央値"
-                            : "住宅地中央値"}
-                    </dt>
-                    <dd>
-                      {selectedArea.properties.displayMedian === null
-                        ? selectedArea.properties.kind === "outside"
-                          ? "駅圏外の住宅地データなし"
-                          : selectedArea.properties.kind === "wide"
-                            ? "広域駅圏の住宅地データなし"
-                            : "住宅地データなし"
-                        : formatYen(selectedArea.properties.displayMedian)}
-                    </dd>
-                  </div>
-                  <div className="detail-stat">
-                    <dt>{selectedArea.properties.tradeCount > 0 ? "内訳" : "地点数"}</dt>
-                    <dd>
-                      {selectedArea.properties.tradeCount > 0
-                        ? selectedArea.properties.count === 0
-                          ? `公示・基準地なし・取引${selectedArea.properties.tradeCount}件`
-                          : `公示${selectedArea.properties.l01Count}地点・基準地${selectedArea.properties.l02Count}地点・取引${selectedArea.properties.tradeCount}件`
-                        : pointCountLabel(selectedArea.properties)}
-                    </dd>
-                  </div>
-                </dl>
-                {selectedArea.properties.tradeCount > 0 && (
-                  <>
-                    <p className="detail-note">
-                      {selectedArea.properties.count === 0
-                        ? "公示・基準地のみ: なし"
-                        : `公示・基準地のみ: ${formatYen(selectedArea.properties.median!)}`}
-                    </p>
-                    <p className="detail-note">
-                      公的地点が少ないため、{tradePeriodLabel(selectedArea.properties)}
-                      の住宅地の土地取引（宅地・土地）を含めた参考値です。
-                      {tradeAdjustmentLabel(selectedArea.properties)}
-                      。取引の位置は町名の代表点による近似で、取引は点表示されません。
-                    </p>
-                  </>
-                )}
-                {selectedArea.properties.tradeCount === 0 &&
-                  selectedArea.properties.count > 0 &&
-                  selectedArea.properties.count <= 2 && (
-                    <p className="detail-note">少数地点の参考値です。</p>
-                  )}
-                {selectedArea.properties.displayCount === 0 && (
-                  <p className="detail-note">
-                    {selectedArea.properties.kind === "outside"
-                      ? "この市区町村の駅圏外には、2026年の住宅地データはありません。"
-                      : selectedArea.properties.kind === "wide"
-                        ? "この駅の広域駅圏（徒歩15分超〜60分相当）には、2026年の住宅地データはありません。"
-                        : "この駅の徒歩15分相当圏内に、2026年の住宅地データはありません。"}
-                  </p>
-                )}
-
-                {selectedPoint ? (
-                  <div className="point-detail">
-                    <div className="point-detail-head">
-                      <p className="point-detail-label">地点の詳細</p>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() =>
-                          setSelection({
-                            areaId: selectedArea.properties.areaId,
-                            pointId: null,
-                          })
-                        }
-                      >
-                        区域の詳細に戻る
-                      </button>
-                    </div>
-                    <p className="point-detail-price">
-                      {formatPrice(selectedPoint.properties.price)}
-                    </p>
-                    <p className="point-detail-address">{selectedPoint.properties.address}</p>
-                    <dl className="point-detail-meta">
-                      <div>
-                        <dt>出典</dt>
-                        <dd>{sourceLabel(selectedPoint.properties.source)}</dd>
-                      </div>
-                      <div>
-                        <dt>評価日</dt>
-                        <dd>{selectedPoint.properties.valuationDate}</dd>
-                      </div>
-                    </dl>
-                  </div>
-                ) : (
-                  <div className="point-list-wrap">
-                    <div className="point-list-head">
-                      <p className="point-list-title">公示・基準地</p>
-                      <p className="point-list-note">
-                        {pointsState === "loading"
-                          ? "読み込み中…"
-                          : pointsState === "error"
-                            ? "地点データを取得できませんでした"
-                            : `${selectedPoints.length}件`}
-                      </p>
-                    </div>
-                    {pointsState === "error" && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => void loadPoints()}
-                      >
-                        再試行
-                      </button>
-                    )}
-                    {selectedPoints.length > 0 && (
-                      <ul key={selectedArea.properties.areaId} className="point-list">
-                        {selectedPoints.map((p) => (
-                          <li key={p.properties.id}>
-                            <button
-                              type="button"
-                              className="point-item"
-                              onClick={() => selectPoint(p.properties.id)}
-                            >
-                              <span className="point-item-price">
-                                {formatYen(p.properties.price)}
-                              </span>
-                              <span className="point-item-address">{p.properties.address}</span>
-                              <span className="point-item-meta">
-                                {sourceLabel(p.properties.source)}・{p.properties.valuationDate}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : (
+            {!selection && (
               <div className="detail-empty">
                 <p className="detail-empty-title">駅・市区町村を選ぶと詳細が表示されます</p>
                 <p className="detail-empty-text">
