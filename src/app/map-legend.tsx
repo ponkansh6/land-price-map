@@ -1,69 +1,72 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NO_DATA_COLOR, NO_DATA_LABEL, PRICE_BANDS } from "@/lib/land-price/bands";
 
 export function MapLegend({ title }: { title: string }) {
   const [open, setOpen] = useState(false);
+  const legend = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (open) legend.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
   return (
-    <section className={`legend ${open ? "is-open" : ""}`} aria-label="凡例">
+    <section ref={legend} className="legend" aria-label="凡例">
       <div className="legend-header">
-        <div>
-          <p className="legend-title">{title}</p>
-          <p className="legend-unit">万円/㎡</p>
-        </div>
+        <p className="legend-title">{title}</p>
         <button
           type="button"
           className="legend-toggle"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setOpen(!open)}
           aria-expanded={open}
           aria-controls="legend-body"
         >
           {open ? "閉じる" : "凡例"}
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            aria-hidden="true"
+          >
+            <path d="M3 6l5 5 5-5" />
+          </svg>
         </button>
       </div>
-      <div id="legend-body" className="legend-body">
+      <div className="legend-scale">
+        <span>万円/㎡</span>
         <ul className="legend-list">
           {PRICE_BANDS.map((band) => (
-            <li key={band.label} className="legend-item">
-              <span
-                className="legend-swatch"
-                style={{ backgroundColor: band.color }}
-                aria-hidden="true"
-              />
-              <span className="legend-label">{band.label}</span>
+            <li key={band.min} style={{ borderColor: band.color }}>
+              <span className="sr-only">{band.label}</span>
+              <span aria-hidden="true">{band.min / 10000}</span>
             </li>
           ))}
-          <li className="legend-item">
-            <span
-              className="legend-swatch"
-              style={{ backgroundColor: NO_DATA_COLOR }}
-              aria-hidden="true"
-            />
-            <span className="legend-label">{NO_DATA_LABEL}</span>
-          </li>
         </ul>
-        <ul className="legend-lines">
-          <li className="legend-item">
-            <span className="legend-line legend-line-solid" aria-hidden="true" />
-            <span className="legend-label">駅圏 15分以内</span>
-          </li>
-          <li className="legend-item">
-            <span className="legend-line legend-line-dashed" aria-hidden="true" />
-            <span className="legend-label">広域駅圏 15分超〜60分以内</span>
-          </li>
-          <li className="legend-item">
-            <span className="legend-line legend-line-thin" aria-hidden="true" />
-            <span className="legend-label">駅圏外 市区町村別</span>
-          </li>
-        </ul>
-        <p className="legend-note">表示境界は概略。地点の所属は駅からの直線距離で判定</p>
+        <span className="legend-empty">
+          <span className="price-dot" style={{ backgroundColor: NO_DATA_COLOR }} />
+          {NO_DATA_LABEL}
+        </span>
       </div>
-      <div className="legend-bar" aria-hidden="true">
-        {PRICE_BANDS.map((band) => (
-          <span key={band.label} style={{ backgroundColor: band.color }} />
-        ))}
-        <span style={{ backgroundColor: NO_DATA_COLOR }} />
+      <div id="legend-body" hidden={!open}>
+        <ul className="legend-lines">
+          <li>
+            <span className="legend-line" />
+            駅圏 15分以内
+          </li>
+          <li>
+            <span className="legend-line legend-line-dashed" />
+            広域駅圏 15分超〜60分
+          </li>
+          <li>
+            <span className="legend-line legend-line-thin" />
+            駅圏外 市区町村別
+          </li>
+        </ul>
+        <p className="legend-note">
+          表示境界は概略です。地点の所属は駅からの直線距離で判定しています。
+        </p>
       </div>
     </section>
   );

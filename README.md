@@ -22,6 +22,8 @@ pnpm dev
 
 `http://127.0.0.1:3000` で確認できます。`dev` / `build` の前に `scripts/copy-maplibre-worker.mjs` が MapLibre の worker（`maplibre-gl-worker.mjs` / `maplibre-gl-shared.mjs`）を `public/maplibre/` へコピーします（生成物）。
 
+本番用の `pnpm build` では、`scripts/compress-map-data.mjs` が配信用の `*.geojson.br` を生成します。GeoJSON の更新後は再ビルドしてください。Next.js が `Content-Encoding: br` を付けて配信するため、外部の静的配信サービスを使う場合も同じヘッダーが必要です。開発時は元の GeoJSON を直接読み込みます。
+
 ## データ再生成
 
 同梱の60分圏データでは、取引原本が未配置のため、除外駅と15分圏が重ならない113駅で既存の取引補完値を維持しています。星ヶ丘・千里中央・三咲は取引の割り当てが変わる可能性があり、公的地点のみで集計しています。取引原本と位置参照情報を揃えて以下を実行すると、全駅の補完と補正方式を再計算できます。
@@ -100,7 +102,7 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-地図タイルとデータ取得は e2e 内で route 差し替えします。
+地図タイルは E2E 内で差し替えます。区域・地点の取得には、圧縮データの配信を検証するテストでは同梱データを使い、それ以外ではテスト用データを使います。
 
 ## 制約・メモ
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { preload } from "react-dom";
+import type { GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 import type { AreaFeature, AreaProperties } from "@/lib/land-price/jr-zones";
 import {
@@ -9,13 +11,13 @@ import {
   type PointFeature,
 } from "@/lib/land-price/collections";
 import { SCHEMA_VERSION } from "@/lib/land-price/schema";
-import { formatPrice } from "@/lib/land-price/bands";
+import { bandForPrice, formatPrice, NO_DATA_COLOR } from "@/lib/land-price/bands";
 import { MapLegend } from "./map-legend";
 import { buildMapStyle, INITIAL_BOUNDS } from "./map-layers";
 
 let workerUrlSet = false;
 
-type Selection = { areaId: string; pointId: string | null } | null;
+type Selection = { areaId: string; pointId: string | null; fitBounds?: boolean } | null;
 type LoadState = "idle" | "loading" | "ready" | "error";
 type ListKind = "station" | "outside";
 
@@ -23,8 +25,10 @@ type MaplibreModule = typeof import("maplibre-gl");
 type MapInstance = import("maplibre-gl").Map;
 
 const EMPTY_POINTS: FeatureCollection = { type: "FeatureCollection", features: [] };
-const DATA_URL = `/data/2026/areas.geojson?v=${SCHEMA_VERSION}`;
-const POINTS_URL = `/data/2026/points.geojson?v=${SCHEMA_VERSION}`;
+const DATA_SUFFIX = `${process.env.NODE_ENV === "production" ? ".br" : ""}?v=${SCHEMA_VERSION}`;
+const DATA_URL = `/data/2026/areas.geojson${DATA_SUFFIX}`;
+const POINTS_URL = `/data/2026/points.geojson${DATA_SUFFIX}`;
+const PAGE_SIZE = 40;
 
 function compactLayout() {
   return window.matchMedia("(max-width: 900px)").matches;
@@ -47,10 +51,6 @@ function tradeAdjustmentLabel(p: AreaProperties): string {
 function sourceLabel(source: "L01" | "L02"): string {
   return source === "L01" ? "地価公示" : "都道府県地価調査";
 }
-function formatYen(price: number): string {
-  return `${new Intl.NumberFormat("ja-JP").format(price)} 円/㎡`;
-}
-
 function showPoints(zoom: number, state: LoadState, loaded: boolean): boolean {
   return zoom >= 10 && state === "ready" && loaded;
 }
@@ -68,6 +68,9 @@ function usePrefersReducedMotion(): boolean {
 }
 
 export function LandPriceMap() {
+  preload(DATA_URL, { as: "fetch", crossOrigin: "anonymous" });
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapInstance | null>(null);
   const maplibreRef = useRef<MaplibreModule | null>(null);
@@ -87,11 +90,16 @@ export function LandPriceMap() {
   const [pointsError, setPointsError] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [areasDrawn, setAreasDrawn] = useState(false);
   const [zoom, setZoom] = useState(5);
   const [selection, setSelection] = useState<Selection>(null);
   const [detailHidden, setDetailHidden] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setSearchText] = useState("");
+  const setQuery = useCallback((text: string) => {
+    setSearchText(text);
+    setLimit(PAGE_SIZE);
+  }, []);
   const [listKind, setListKind] = useState<ListKind>("station");
 
   const listButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -123,30 +131,25 @@ export function LandPriceMap() {
     return points.find((p) => p.properties.id === selection.pointId) ?? null;
   }, [selection, points]);
 
-  const pointsByArea = useMemo(() => {
-    const groups = new Map<string, PointFeature[]>();
-    for (const point of points) {
-      const key = point.properties.areaId;
-      const list = groups.get(key) ?? [];
-      list.push(point);
-      groups.set(key, list);
-    }
-    for (const list of groups.values())
-      list.sort(
+  const selectedAreaId = selection?.areaId;
+  const selectedPoints = useMemo(() => {
+    if (!selectedAreaId) return [];
+    return points
+      .filter((p) => p.properties.areaId === selectedAreaId)
+      .sort(
         (a, b) =>
           b.properties.price - a.properties.price ||
           a.properties.id.localeCompare(b.properties.id, "en"),
       );
-    return groups;
-  }, [points]);
-  const selectedPoints = selection ? (pointsByArea.get(selection.areaId) ?? []) : [];
+  }, [points, selectedAreaId]);
 
   const filteredAreas = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase("ja");
+    const q = query.normalize("NFKC").trim().toLocaleLowerCase("ja");
     const ofKind = areas.filter((a) => a.properties.kind === listKind);
     const list = q
       ? ofKind.filter((a) =>
-          (a.properties.kind === "outside" ? a.properties.name : a.properties.stationName)
+          (a.properties.kind === "outside" ? a.properties.name : `${a.properties.stationName}駅`)
+            .normalize("NFKC")
             .toLocaleLowerCase("ja")
             .includes(q),
         )
@@ -159,6 +162,23 @@ export function LandPriceMap() {
       return 0;
     });
   }, [areas, query, listKind]);
+
+  useEffect(() => {
+    panelRef.current?.querySelector(".area-results")?.scrollTo(0, 0);
+  }, [query, listKind]);
+
+  useEffect(() => {
+    const button = moreRef.current;
+    if (!button || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setLimit((n) => n + PAGE_SIZE);
+      },
+      { root: button.parentElement, rootMargin: "200px" },
+    );
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [limit, filteredAreas]);
 
   const wideByStation = useMemo(() => {
     const map = new Map<string, AreaFeature>();
@@ -180,9 +200,9 @@ export function LandPriceMap() {
 
   const updateSelectionSource = useCallback(() => {
     const map = mapRef.current;
-    if (!map) return;
-    const src = map.getSource("selection") as { setData?: (d: unknown) => void } | undefined;
-    if (!src?.setData) return;
+    if (!map || !mapReady) return;
+    const src = map.getSource<GeoJSONSource>("selection");
+    if (!src) return;
     const sel = selectionRef.current;
     if (!sel) {
       src.setData(EMPTY_POINTS);
@@ -195,7 +215,7 @@ export function LandPriceMap() {
     }
     const a = areasRef.current.find((x) => x.properties.areaId === sel.areaId);
     src.setData(a ? { type: "FeatureCollection", features: [a] } : EMPTY_POINTS);
-  }, []);
+  }, [mapReady]);
 
   const applyZoomState = useCallback((map: MapInstance) => {
     setZoom(map.getZoom());
@@ -268,9 +288,7 @@ export function LandPriceMap() {
 
   useEffect(() => {
     const ac = new AbortController();
-    const timer = window.setTimeout(() => {
-      void loadAreas(ac.signal);
-    }, 0);
+    const timer = window.setTimeout(() => void loadAreas(ac.signal), 0);
     return () => {
       window.clearTimeout(timer);
       ac.abort();
@@ -307,7 +325,8 @@ export function LandPriceMap() {
         mapRef.current = map;
         map.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
         map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
-        map.on("load", () => {
+        // The price layers can render independently of remote raster tiles.
+        map.on("style.load", () => {
           if (cancelled) return;
           setMapReady(true);
           applyZoomState(map);
@@ -369,24 +388,49 @@ export function LandPriceMap() {
       if (localMap) localMap.remove();
       if (mapRef.current === localMap) mapRef.current = null;
     };
-  }, [applyZoomState]);
+  }, [applyZoomState, setQuery]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
-    (map.getSource("areas") as { setData?: (d: unknown) => void } | undefined)?.setData?.({
-      type: "FeatureCollection",
-      features: areas,
-    });
+    if (!map || !mapReady || !areas.length) return;
+    const source = map.getSource<GeoJSONSource>("areas");
+    if (!source) return;
+    let active = true;
+    void source
+      .setData({
+        type: "FeatureCollection",
+        features: areas.map(
+          ({ geometry, properties: { kind, areaId, displayCount, displayMedian } }) => ({
+            type: "Feature",
+            geometry,
+            properties: { kind, areaId, displayCount, displayMedian },
+          }),
+        ),
+      })
+      .then(() => {
+        if (active) setAreasDrawn(true);
+      })
+      .catch(() => {
+        if (active)
+          setMapError("区域を地図に表示できませんでした。駅・市区町村の一覧をご利用ください。");
+      });
     updateSelectionSource();
+    return () => {
+      active = false;
+    };
   }, [areas, mapReady, updateSelectionSource]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady) return;
-    (map.getSource("points") as { setData?: (d: unknown) => void } | undefined)?.setData?.({
+    if (!map || !mapReady || !points.length) return;
+    // Keep addresses, dates and other detail-only fields out of the map worker.
+    void map.getSource<GeoJSONSource>("points")?.setData({
       type: "FeatureCollection",
-      features: points,
+      features: points.map(({ geometry, properties: { kind, areaId, id, price } }) => ({
+        type: "Feature",
+        geometry,
+        properties: { kind, areaId, id, price },
+      })),
     });
     updateSelectionSource();
   }, [points, mapReady, updateSelectionSource]);
@@ -405,6 +449,19 @@ export function LandPriceMap() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (panelOpen && e.key === "Tab") {
+        const buttons = panelRef.current?.querySelectorAll<HTMLElement>("button, input");
+        if (!buttons?.length) return;
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
       if (e.key === "Escape") {
         if (panelOpen) {
           setPanelOpen(false);
@@ -413,6 +470,7 @@ export function LandPriceMap() {
         }
         if (compactLayout()) {
           setDetailHidden(true);
+          listButtonRef.current?.focus({ preventScroll: true });
           return;
         }
         setSelection((prev) => (prev?.pointId ? { areaId: prev.areaId, pointId: null } : null));
@@ -435,18 +493,25 @@ export function LandPriceMap() {
     setListKind("station");
     const map = mapRef.current;
     if (!map) return;
-    map.fitBounds(INITIAL_BOUNDS, { padding: 20, duration: reducedMotionRef.current ? 0 : 700 });
-  }, []);
+    window.requestAnimationFrame(() => {
+      if (mapRef.current !== map || selectionRef.current) return;
+      map.resize();
+      map.fitBounds(INITIAL_BOUNDS, { padding: 20, duration: reducedMotionRef.current ? 0 : 700 });
+    });
+  }, [setQuery]);
 
   const focusArea = useCallback((areaId: string) => {
     setDetailHidden(false);
-    setSelection({ areaId, pointId: null });
+    setSelection({ areaId, pointId: null, fitBounds: true });
     setPanelOpen(false);
-    const area = areasRef.current.find((a) => a.properties.areaId === areaId);
-    if (!area) return;
-    setListKind(area.properties.kind === "outside" ? "outside" : "station");
+  }, []);
+
+  // Fit the selected area once the map and the resized detail layout are ready.
+  useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !mapReady || !selection?.fitBounds || !selectedArea) return;
+    const area = selectedArea;
+    map.resize();
     const ml = maplibreRef.current;
     if (!ml) return;
     const bounds = new ml.LngLatBounds();
@@ -456,11 +521,11 @@ export function LandPriceMap() {
       for (const ring of poly) for (const coord of ring) bounds.extend(coord as [number, number]);
     if (!bounds.isEmpty())
       map.fitBounds(bounds, {
-        padding: 70,
+        padding: { top: 70, left: 48, right: 48, bottom: 40 },
         maxZoom: 12.5,
         duration: reducedMotionRef.current ? 0 : 800,
       });
-  }, []);
+  }, [mapReady, selectedArea, selection]);
 
   const selectPoint = useCallback(
     (pointId: string) => {
@@ -474,6 +539,15 @@ export function LandPriceMap() {
     },
     [flyTo],
   );
+
+  useEffect(() => {
+    const layout = window.matchMedia("(max-width: 900px)");
+    const closeOnDesktop = () => {
+      if (!layout.matches) setPanelOpen(false);
+    };
+    layout.addEventListener("change", closeOnDesktop);
+    return () => layout.removeEventListener("change", closeOnDesktop);
+  }, []);
 
   const openPanel = () => {
     if (!compactLayout()) {
@@ -489,20 +563,15 @@ export function LandPriceMap() {
   };
 
   useEffect(() => {
-    if (panelOpen) panelRef.current?.querySelector<HTMLElement>("button, input, [href]")?.focus();
+    if (panelOpen) panelRef.current?.querySelector("input")?.focus();
   }, [panelOpen]);
 
   useEffect(() => {
     const detail = detailRef.current;
-    const canvas = containerRef.current;
-    if (!selection || !detail || !canvas || detailHidden) return;
+    if (!selection || !detail || detailHidden || panelOpen) return;
     detail.scrollTop = 0;
-    // Keep the selected location visible above the bottom panel.
-    const mapBox = canvas.getBoundingClientRect();
-    const overlap = mapBox.bottom - detail.getBoundingClientRect().top;
-    if (overlap > 0 && mapBox.top > 0) window.scrollBy(0, Math.min(overlap, mapBox.top));
     detailCloseRef.current?.focus({ preventScroll: true });
-  }, [selection, detailHidden]);
+  }, [selection, detailHidden, panelOpen]);
 
   const showPointLayer = showPoints(zoom, pointsState, pointsLoaded);
   const legendTitle = showPointLayer
@@ -511,27 +580,6 @@ export function LandPriceMap() {
 
   return (
     <div className="map-shell">
-      <div className="map-toolbar">
-        <div className="map-toolbar-left">
-          <button type="button" className="btn btn-secondary" onClick={fitJapan}>
-            全国に戻る
-          </button>
-          <button
-            ref={listButtonRef}
-            type="button"
-            className="btn btn-secondary list-open"
-            onClick={openPanel}
-            aria-expanded={panelOpen}
-            aria-controls="area-panel"
-          >
-            駅・市区町村
-          </button>
-          <p className="map-toolbar-note">
-            JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏、東京都外の対象駅の広域駅圏（15分超〜60分）と駅圏外の市区町村別地価を表示します。地図の区域や地点を選ぶと画面下部に詳細が表示されます。
-          </p>
-        </div>
-      </div>
-
       <div className="map-layout">
         <div className="map-panel">
           <div className="map-canvas-wrap">
@@ -541,12 +589,59 @@ export function LandPriceMap() {
               role="application"
               aria-label="地価マップ"
             />
+            <div className="map-toolbar">
+              <button type="button" className="btn btn-secondary" onClick={fitJapan}>
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                全国に戻る
+              </button>
+              <button
+                ref={listButtonRef}
+                type="button"
+                className="btn btn-secondary list-open"
+                onClick={openPanel}
+                aria-controls="area-panel"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="10" r="7" />
+                  <path d="m15 15 6 6" />
+                </svg>
+                駅・市区町村
+              </button>
+            </div>
             <div className="map-overlay-top">
               {areasState === "loading" && (
-                <p className="status-pill">区域データを読み込んでいます…</p>
+                <p className="status-pill" role="status">
+                  区域データを読み込んでいます…
+                </p>
+              )}
+              {areasState === "ready" && !areasDrawn && !mapError && pointsState !== "loading" && (
+                <p className="status-pill" role="status">
+                  地図を描画しています…
+                </p>
               )}
               {pointsState === "loading" && (
-                <p className="status-pill">地点データを読み込んでいます…</p>
+                <p className="status-pill" role="status">
+                  地点データを読み込んでいます…
+                </p>
               )}
               {areasState === "error" && (
                 <div className="status-pill status-pill-error" role="alert">
@@ -701,7 +796,7 @@ export function LandPriceMap() {
                         : selectedArea.properties.kind === "wide"
                           ? "広域駅圏の住宅地データなし"
                           : "住宅地データなし"
-                      : formatYen(selectedArea.properties.displayMedian)}
+                      : formatPrice(selectedArea.properties.displayMedian)}
                   </dd>
                 </div>
                 <div className="detail-stat">
@@ -720,7 +815,7 @@ export function LandPriceMap() {
                   <p className="detail-note">
                     {selectedArea.properties.count === 0
                       ? "公示・基準地のみ: なし"
-                      : `公示・基準地のみ: ${formatYen(selectedArea.properties.median!)}`}
+                      : `公示・基準地のみ: ${formatPrice(selectedArea.properties.median!)}`}
                   </p>
                   <p className="detail-note">
                     公的地点が少ないため、{tradePeriodLabel(selectedArea.properties)}
@@ -776,7 +871,7 @@ export function LandPriceMap() {
                             onClick={() => selectPoint(p.properties.id)}
                           >
                             <span className="point-item-price">
-                              {formatYen(p.properties.price)}
+                              {formatPrice(p.properties.price)}
                             </span>
                             <span className="point-item-address">{p.properties.address}</span>
                             <span className="point-item-meta">
@@ -797,17 +892,13 @@ export function LandPriceMap() {
         <aside
           ref={panelRef}
           id="area-panel"
+          role={panelOpen ? "dialog" : undefined}
+          aria-modal={panelOpen || undefined}
           className={`detail-panel ${panelOpen ? "is-open" : ""}`}
           aria-label="駅・市区町村の一覧"
         >
           <div className="detail-header">
-            <p className="detail-eyebrow">
-              {selectedArea?.properties.kind === "wide"
-                ? "駅（広域駅圏）"
-                : (selectedArea?.properties.kind ?? listKind) === "outside"
-                  ? "市区町村（駅圏外）"
-                  : "駅"}
-            </p>
+            <h2>エリアを探す</h2>
             <div className="detail-header-actions">
               {panelOpen && (
                 <button
@@ -822,124 +913,156 @@ export function LandPriceMap() {
             </div>
           </div>
 
-          <div className="detail-body">
-            {!selection && (
-              <div className="detail-empty">
-                <p className="detail-empty-title">駅・市区町村を選ぶと詳細が表示されます</p>
-                <p className="detail-empty-text">
-                  地図上の区域、または下の一覧から選んでください。
-                </p>
-              </div>
+          <div className="area-kind-switch" role="group" aria-label="一覧の種類">
+            <button
+              type="button"
+              className={`btn btn-secondary ${listKind === "station" ? "is-active" : ""}`}
+              aria-pressed={listKind === "station"}
+              onClick={() => {
+                setListKind("station");
+                setQuery("");
+              }}
+            >
+              駅
+            </button>
+            <button
+              type="button"
+              className={`btn btn-secondary ${listKind === "outside" ? "is-active" : ""}`}
+              aria-pressed={listKind === "outside"}
+              onClick={() => {
+                setListKind("outside");
+                setQuery("");
+              }}
+            >
+              市区町村（駅圏外）
+            </button>
+          </div>
+          <div className="area-list-head">
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" />
+            </svg>
+            <label className="area-list-label" htmlFor="area-search">
+              {listKind === "station" ? "駅名で絞り込み" : "市区町村名で絞り込み"}
+            </label>
+            <input
+              type="search"
+              id="area-search"
+              className="area-select"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                listKind === "station"
+                  ? "駅名で検索（例：新宿）"
+                  : "市区町村名で検索（例：札幌市中央区）"
+              }
+            />
+          </div>
+          <div className="area-list-count">
+            <span role="status">
+              {areasState === "loading"
+                ? "読み込み中…"
+                : areasState === "error"
+                  ? "取得失敗"
+                  : `${filteredAreas.length.toLocaleString("ja-JP")}件`}
+            </span>
+            <span>{listKind === "station" ? "乗降客数順" : "市区町村コード順"}</span>
+          </div>
+          <div className="area-results">
+            {areasState === "loading" && <div className="loading-rows" aria-hidden="true" />}
+            {areasState === "error" && (
+              <p className="detail-note">
+                一覧を読み込めませんでした。{" "}
+                <button
+                  type="button"
+                  className="status-pill-action"
+                  onClick={() => void loadAreas()}
+                >
+                  再試行
+                </button>
+              </p>
             )}
-
-            <div className="area-list-wrap">
-              <div className="area-kind-switch" role="group" aria-label="一覧の種類">
-                <button
-                  type="button"
-                  className={`btn btn-secondary ${listKind === "station" ? "is-active" : ""}`}
-                  aria-pressed={listKind === "station"}
-                  onClick={() => {
-                    setListKind("station");
-                    setQuery("");
-                  }}
-                >
-                  駅
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-secondary ${listKind === "outside" ? "is-active" : ""}`}
-                  aria-pressed={listKind === "outside"}
-                  onClick={() => {
-                    setListKind("outside");
-                    setQuery("");
-                  }}
-                >
-                  市区町村（駅圏外）
-                </button>
-              </div>
-              <div className="area-list-head">
-                <label className="area-list-label" htmlFor="area-search">
-                  {listKind === "station" ? "駅名で絞り込み" : "市区町村名で絞り込み"}
-                </label>
-                <input
-                  id="area-search"
-                  className="area-select"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={listKind === "station" ? "例: 新宿" : "例: 札幌市中央区"}
-                />
-              </div>
-              <p className="area-list-count">{filteredAreas.length}件</p>
-              {areasState === "error" && (
-                <p className="detail-note">一覧を読み込めませんでした。</p>
-              )}
-              {areasState === "ready" && filteredAreas.length === 0 && (
-                <p className="detail-note">
-                  {listKind === "station"
-                    ? "該当する駅がありません。"
-                    : "該当する市区町村がありません。"}
-                </p>
-              )}
-              <ul className="area-list">
-                {filteredAreas.map((a) => {
-                  const wide =
-                    a.properties.kind === "station"
-                      ? wideByStation.get(a.properties.stationId)
-                      : undefined;
-                  const bandButton = (area: AreaFeature, label: string | null) => {
-                    const active = selection?.areaId === area.properties.areaId;
-                    const name =
-                      area.properties.kind === "outside"
-                        ? area.properties.name
-                        : `${area.properties.stationName}駅 ${area.properties.kind === "wide" ? "15分超〜60分" : "15分以内"}`;
-                    return (
-                      <button
-                        type="button"
-                        className={`area-band-btn ${active ? "is-active" : ""}`}
-                        aria-pressed={active}
-                        aria-label={name}
-                        onClick={() => focusArea(area.properties.areaId)}
-                      >
-                        {label && <span className="area-band-label">{label}</span>}
-                        <span className="area-item-price">
-                          {area.properties.displayMedian === null
-                            ? "データなし"
-                            : formatYen(area.properties.displayMedian)}
-                        </span>
-                        <span className="area-item-count">
-                          {area.properties.tradeCount > 0
-                            ? `参考・${area.properties.displayCount}件`
-                            : `${area.properties.displayCount}件`}
-                        </span>
-                      </button>
-                    );
-                  };
+            {areasState === "ready" && filteredAreas.length === 0 && (
+              <p className="detail-note">
+                {listKind === "station"
+                  ? "該当する駅がありません。"
+                  : "該当する市区町村がありません。"}
+              </p>
+            )}
+            <ul className="area-list">
+              {filteredAreas.slice(0, limit).map((a) => {
+                const wide =
+                  a.properties.kind === "station"
+                    ? wideByStation.get(a.properties.stationId)
+                    : undefined;
+                const bandButton = (area: AreaFeature) => {
+                  const p = area.properties;
+                  const active = selection?.areaId === p.areaId;
+                  const distance = p.kind === "wide" ? "15分超〜60分" : "15分以内";
+                  const name = p.kind === "outside" ? p.name : `${p.stationName}駅 ${distance}`;
                   return (
-                    <li
-                      key={a.properties.areaId}
-                      className={`area-item ${selection?.areaId === a.properties.areaId || (wide && selection?.areaId === wide.properties.areaId) ? "is-active" : ""}`}
+                    <button
+                      type="button"
+                      className={`area-band-btn ${active ? "is-active" : ""}`}
+                      aria-pressed={active}
+                      aria-label={name}
+                      aria-describedby={`price-${p.areaId}`}
+                      onClick={() => focusArea(p.areaId)}
                     >
                       <span className="area-item-name">
-                        {a.properties.kind === "station" ? (
-                          <>
-                            <span className="area-rank">{a.properties.rank}</span>
-                            {a.properties.stationName}
-                          </>
-                        ) : a.properties.kind === "outside" ? (
-                          a.properties.name
-                        ) : (
-                          a.properties.stationName
-                        )}
+                        {p.kind === "station" && <span className="area-rank">{p.rank}</span>}
+                        {p.kind === "outside"
+                          ? p.name
+                          : p.kind === "station"
+                            ? p.stationName
+                            : null}
                       </span>
-                      <span className="area-bands">
-                        {bandButton(a, wide ? "15分以内" : null)}
-                        {wide && bandButton(wide, "15分超〜60分")}
+                      {p.kind !== "outside" && <span className="area-band-label">{distance}</span>}
+                      <span className="area-value" id={`price-${p.areaId}`}>
+                        <span className="area-item-price">
+                          <span
+                            aria-hidden="true"
+                            className="price-dot"
+                            style={{
+                              backgroundColor:
+                                bandForPrice(p.displayMedian)?.color ?? NO_DATA_COLOR,
+                            }}
+                          />
+                          {formatPrice(p.displayMedian)}
+                        </span>
+                        <span className="area-item-count">
+                          {p.tradeCount > 0 ? `参考・${p.displayCount}件` : `${p.displayCount}件`}
+                        </span>
                       </span>
-                    </li>
+                    </button>
                   );
-                })}
-              </ul>
-            </div>
+                };
+                return (
+                  <li key={a.properties.areaId} className="area-item">
+                    {bandButton(a)}
+                    {wide && bandButton(wide)}
+                  </li>
+                );
+              })}
+            </ul>
+            {limit < filteredAreas.length && (
+              <button
+                type="button"
+                ref={moreRef}
+                className="btn btn-ghost"
+                onClick={() => setLimit((n) => n + PAGE_SIZE)}
+              >
+                さらに表示
+              </button>
+            )}
           </div>
         </aside>
       </div>

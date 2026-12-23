@@ -15,3 +15,4 @@ coverage/
 public/maplibre/
 .tmp/
 test-results/
+public/data/2026/*.geojson.br

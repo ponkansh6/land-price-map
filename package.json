@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/copy-maplibre-worker.mjs && next dev --hostname 127.0.0.1",
-    "build": "node scripts/copy-maplibre-worker.mjs && next build",
+    "build": "node scripts/copy-maplibre-worker.mjs && node scripts/compress-map-data.mjs && next build",
     "start": "next start",
     "lint": "oxlint --nextjs-plugin --react-plugin --deny-warnings src scripts e2e next.config.ts playwright.config.ts vitest.config.ts",
     "format": "oxfmt --write src scripts e2e next.config.ts playwright.config.ts vitest.config.ts package.json tsconfig.json README.md",

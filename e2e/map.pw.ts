@@ -432,7 +432,10 @@ test("スマホで区域を選ぶと詳細が開き、Escapeで地図に戻っ�
   const detail = await page.getByRole("region", { name: "区域の詳細" }).boundingBox();
   expect(detail!.y).toBeGreaterThan(844 / 2);
   expect(detail!.y + detail!.height).toBeCloseTo(844, 0);
-  await expect(page.getByRole("application")).toBeInViewport();
+  const map = page.getByRole("application");
+  await expect(map).toBeInViewport();
+  const box = (await map.boundingBox())!;
+  expect(box.y + box.height).toBeCloseTo(detail!.y, 0);
   await page.keyboard.press("Escape");
   await expect(heading).toBeHidden();
   await open.click();
@@ -563,4 +566,56 @@ test("駅Sの広域駅圏へ一覧と詳細から切り替え、地点詳細か�
   await expect(page.getByRole("heading", { name: "S駅（広域駅圏）" })).toBeVisible();
   await page.getByRole("button", { name: "S駅 15分以内", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "S駅", exact: true })).toBeVisible();
+});
+
+test("駅の一覧を段階的に表示し、未表示の駅も駅名で検索できる", async ({ page }) => {
+  const features = Array.from({ length: 101 }, (_, index) => {
+    const stationId = String(index + 1).padStart(6, "0");
+    return {
+      ...areas.features[0],
+      properties: {
+        ...areas.features[0].properties,
+        areaId: `station:${stationId}`,
+        stationId,
+        stationName: `テスト${index + 1}`,
+        rank: index + 1,
+      },
+    };
+  });
+  await page.route("**/data/2026/areas.geojson*", (route) =>
+    route.fulfill({ json: { ...areas, features } }),
+  );
+  await page.goto("/");
+  await expect(page.locator(".area-list-count")).toContainText("101件");
+  const rows = page.locator(".area-item");
+  const initial = await rows.count();
+  expect(initial).toBeGreaterThan(0);
+  expect(initial).toBeLessThan(features.length);
+  await page.locator(".area-results").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect.poll(() => rows.count()).toBeGreaterThan(initial);
+  const input = page.getByLabel("駅名で絞り込み");
+  await input.fill("テスト１０１駅");
+  await expect(rows).toHaveCount(1);
+  await expect(stationButton(page, 101, "テスト101")).toBeInViewport();
+  await input.fill("該当なし");
+  await expect(page.getByText("該当する駅がありません。")).toBeVisible();
+  await input.clear();
+  await expect(rows).toHaveCount(initial);
+  await expect(stationButton(page, 1, "テスト1")).toBeInViewport();
+});
+
+test("本番の圧縮データで一覧を表示し、地点は選択まで取得しない", async ({ page }) => {
+  await page.unroute("**/data/2026/areas.geojson*");
+  await page.unroute("**/data/2026/points.geojson*");
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/data/")) requests.push(path);
+  });
+  await page.goto("/");
+  await expect(page.locator(".area-item").first()).toBeVisible();
+  expect(requests).toEqual(["/data/2026/areas.geojson.br"]);
+  await page.locator(".area-band-btn").filter({ hasText: "池袋" }).first().click();
+  await expect(page.locator(".point-item").first()).toBeVisible();
+  expect(requests).toEqual(["/data/2026/areas.geojson.br", "/data/2026/points.geojson.br"]);
 });

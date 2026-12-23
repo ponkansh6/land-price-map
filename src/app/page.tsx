@@ -6,21 +6,46 @@ export default function Home() {
       <header className="app-header">
         <div className="app-header-inner">
           <div className="brand">
-            <p className="eyebrow">住宅地の地価を、駅の近さで見比べる</p>
+            <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+              <path fill="#13775e" d="M1 8 11 4v23L1 31zM23 8l10-4v23l-10 4z" />
+              <path fill="#69b69b" d="M11 4l12 4v23l-12-4z" />
+              <path
+                fill="#173d36"
+                stroke="white"
+                strokeWidth="1.6"
+                d="M17 22c-2-3-8-8-8-13a8 8 0 1 1 16 0c0 5-6 10-8 13Z"
+              />
+              <circle cx="17" cy="9" r="3" fill="white" />
+            </svg>
             <h1>地価マップ</h1>
-            <p className="subtitle">
-              JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏と、東京都外の対象駅の広域駅圏（15分超〜60分）・駅圏外の市区町村・住宅地
-              2026年
-            </p>
+            <span className="edition">2026年</span>
+            <p className="subtitle">駅からの距離で住宅地の価格を比較</p>
           </div>
+          <a className="source-link" href="#sources">
+            出典・加工
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              aria-hidden="true"
+            >
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </a>
         </div>
       </header>
       <main className="app-main">
         <LandPriceMap />
       </main>
-      <footer className="app-footer">
+      <footer className="app-footer" id="sources">
         <div className="footer-inner">
           <p className="footer-title">出典・加工</p>
+          <p className="footer-scope">
+            JR上位800駅と条件を満たす私鉄・地下鉄などの徒歩15分圏、東京都外の対象駅の広域駅圏（15分超〜60分）、駅圏外の市区町村を対象としています。
+          </p>
           <ul className="footer-list">
             <li>
               出典:{" "}
