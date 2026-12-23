@@ -1,3 +1,7 @@
+## GitHub へのプッシュ
+
+ユーザーがプッシュを依頼した場合、このリポジトリの変更を GitHub の `ponkansh6/land-price-map` の `main` ブランチ（`origin/main`）へ通常の `git push` で送信することを許可する。
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
