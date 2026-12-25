@@ -1,21 +1,20 @@
 import { pointInGeometry } from "./geometry.ts";
 import type { Municipality } from "./municipalities.ts";
 
-/** Plan 07: no wide zone for stations in Tokyo only. */
-export const WIDE_EXCLUDED_PREFECTURES: ReadonlySet<string> = new Set([
-  "13", // 東京都
-]);
+export function isTokyoWard(code: string): boolean {
+  return code >= "13101" && code <= "13123";
+}
 
 /**
  * Stations whose representative point falls outside every simplified N03
  * polygon (boundary simplification), resolved from the official location.
  * Applied only when the polygon test finds no prefecture.
  */
-export const STATION_PREFECTURE_EXCEPTIONS: Readonly<Record<string, string>> = {
+export const STATION_LOCATION_EXCEPTIONS: Readonly<Record<string, string>> = {
   // 四ツ谷駅: 東京都新宿区四谷1丁目 (simplified N03 boundary misses the point)
-  "003728": "13",
+  "003728": "13104",
   // 大井競馬場前駅: 東京都品川区八潮2丁目 (coastal point outside simplified N03)
-  "004251": "13",
+  "004251": "13109",
 };
 
 type StationLike = { stationId: string; stationName: string; coordinates: [number, number] };
@@ -38,48 +37,49 @@ function bboxOf(geometry: Municipality["geometry"]): [number, number, number, nu
 }
 
 /**
- * Prefecture (2-digit code) of each station representative point, from the
+ * Prefecture and Tokyo ward status of each station representative point, from the
  * simplified N03 municipalities. Throws listing every station that matches
  * no prefecture or several, so generation stops instead of guessing.
  */
-export function resolveStationPrefectures(
+export function resolveStationLocations(
   stations: StationLike[],
   municipalities: Municipality[],
-  exceptions: Readonly<Record<string, string>> = STATION_PREFECTURE_EXCEPTIONS,
-): Map<string, string> {
+  exceptions: Readonly<Record<string, string>> = STATION_LOCATION_EXCEPTIONS,
+): Map<string, { prefecture: string; inTokyo23: boolean }> {
   const withBbox = municipalities.map((m) => ({ ...m, bbox: bboxOf(m.geometry) }));
-  const result = new Map<string, string>();
+  const result = new Map<string, { prefecture: string; inTokyo23: boolean }>();
   const unresolved: string[] = [];
   for (const station of stations) {
     const [lon, lat] = station.coordinates;
-    const prefs = new Set<string>();
+    const codes = new Set<string>();
     for (const muni of withBbox) {
       const [minX, minY, maxX, maxY] = muni.bbox;
       if (lon < minX || lon > maxX || lat < minY || lat > maxY) continue;
-      if (pointInGeometry(station.coordinates, muni.geometry)) prefs.add(muni.code.slice(0, 2));
+      if (pointInGeometry(station.coordinates, muni.geometry)) codes.add(muni.code);
     }
-    if (prefs.size === 1) {
-      result.set(station.stationId, [...prefs][0]);
-    } else if (prefs.size === 0 && exceptions[station.stationId]) {
-      result.set(station.stationId, exceptions[station.stationId]);
+    if (!codes.size && exceptions[station.stationId]) codes.add(exceptions[station.stationId]);
+    const [code] = codes;
+    if (
+      code &&
+      [...codes].every(
+        (c) =>
+          /^\d{5}$/.test(c) &&
+          c.slice(0, 2) === code.slice(0, 2) &&
+          isTokyoWard(c) === isTokyoWard(code),
+      )
+    ) {
+      result.set(station.stationId, { prefecture: code.slice(0, 2), inTokyo23: isTokyoWard(code) });
     } else {
       unresolved.push(
-        `${station.stationId} (${station.stationName}) [${lon}, ${lat}] prefs=${[...prefs].join(",") || "none"}`,
+        `${station.stationId} (${station.stationName}) [${lon}, ${lat}] codes=${[...codes].join(",") || "none"}`,
       );
     }
   }
-  for (const [id, pref] of result) {
+  for (const [id, { prefecture: pref }] of result) {
     if (!/^(0[1-9]|[1-3][0-9]|4[0-7])$/.test(pref))
       throw new Error(`駅の都道府県コードが不正です: ${id} ${pref}`);
   }
   if (unresolved.length > 0)
     throw new Error(`駅の都道府県を判定できません:\n${unresolved.join("\n")}`);
   return result;
-}
-
-export function wideStationIds(prefectures: Map<string, string>): Set<string> {
-  const ids = new Set<string>();
-  for (const [stationId, pref] of prefectures)
-    if (!WIDE_EXCLUDED_PREFECTURES.has(pref)) ids.add(stationId);
-  return ids;
 }

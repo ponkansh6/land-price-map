@@ -22,7 +22,7 @@ test("各ズームで新幹線、特急、一般の順。県境は旧幅を維�
     return (p["line-width"] as number[]).filter((_, i) => i >= 4 && i % 2 === 0);
   }
   expect(widths("prefecture-outline")).toEqual([0.2, 0.7, 1.4]);
-  expect(widths("areas-outline")).toEqual([0.16, 0.55, 1.1]);
+  expect(widths("areas-outline")).toEqual([0.12, 0.4, 0.8]);
   expect(widths("railway")).toEqual([0.45, 0.55, 0.7, 1, 1.6]);
   for (let i = 0; i < 5; i++) {
     expect(widths("shinkansen")[i]).toBeGreaterThan(widths("limitedExpress")[i]);
@@ -32,7 +32,7 @@ test("各ズームで新幹線、特急、一般の順。県境は旧幅を維�
 test("市境だけ淡くする", () => {
   const layers = buildMapStyle().layers;
   expect(layers.find((l) => l.id === "areas-outline")?.paint).toMatchObject({
-    "line-opacity": 0.72,
+    "line-opacity": 0.55,
   });
   expect(layers.find((l) => l.id === "prefecture-outline")?.paint).toMatchObject({
     "line-opacity": 0.9,

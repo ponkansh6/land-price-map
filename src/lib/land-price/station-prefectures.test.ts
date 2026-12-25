@@ -1,10 +1,6 @@
 import { expect, test } from "vitest";
 import type { Municipality } from "./municipalities";
-import {
-  resolveStationPrefectures,
-  wideStationIds,
-  WIDE_EXCLUDED_PREFECTURES,
-} from "./station-prefectures";
+import { resolveStationLocations, isTokyoWard } from "./station-prefectures";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [
   [x0, y0],
@@ -22,15 +18,20 @@ const station = (id: string, coordinates: [number, number]) => ({
   coordinates,
 });
 
-test("東京都のみ除外し、残り46道府県は広域対象", () => {
-  expect([...WIDE_EXCLUDED_PREFECTURES]).toEqual(["13"]);
-  const prefs = new Map(
-    Array.from({ length: 47 }, (_, i) => [`s${i + 1}`, String(i + 1).padStart(2, "0")]),
-  );
-  const wide = wideStationIds(prefs);
-  expect(wide.size).toBe(46);
-  expect(wide.has("s13")).toBe(false);
-  for (const pref of [12, 14, 23, 26, 27, 40]) expect(wide.has(`s${pref}`)).toBe(true);
+test("23区だけを除く", () => {
+  for (let i = 1; i <= 47; i++) expect(isTokyoWard(String(i).padStart(2, "0") + "201")).toBe(false);
+  for (const code of ["13101", "13123"]) expect(isTokyoWard(code)).toBe(true);
+  for (const code of ["13100", "13124", "13303", "14101"]) expect(isTokyoWard(code)).toBe(false);
+});
+test("区と市の重複は停止し、例外は未一致時のみ使う", () => {
+  const area = (code: string) =>
+    muni(code, { type: "Polygon", coordinates: [rect(139, 35, 140, 36)] });
+  const run = (...codes: string[]) =>
+    resolveStationLocations([station("003728", [139.5, 35.5])], codes.map(area)).get("003728");
+  expect(run()?.inTokyo23).toBe(true);
+  expect(run("13202", "13201")?.inTokyo23).toBe(false);
+  expect(run("13101", "13102")?.inTokyo23).toBe(true);
+  expect(() => run("13123", "13202")).toThrow("003728");
 });
 
 test("穴・飛び地・同県境界・複数県・未解決を区別する", () => {
@@ -44,20 +45,24 @@ test("穴・飛び地・同県境界・複数県・未解決を区別する", ()
   });
   const samePref = muni("11002", { type: "Polygon", coordinates: [rect(139.5, 35, 140.5, 36)] });
   // inside hole only -> unresolved
-  expect(() => resolveStationPrefectures([station("h", [139.5, 35.5])], [withHole])).toThrow(/h/);
+  expect(() => resolveStationLocations([station("h", [139.5, 35.5])], [withHole])).toThrow(/h/);
   // exclave part resolves to Tokyo
-  expect(resolveStationPrefectures([station("x", [142.2, 35.2])], [exclave]).get("x")).toBe("13");
+  expect(
+    resolveStationLocations([station("x", [142.2, 35.2])], [exclave]).get("x")?.prefecture,
+  ).toBe("13");
   // overlapping municipalities of the same prefecture resolve
   expect(
-    resolveStationPrefectures([station("s", [139.8, 35.2])], [withHole, samePref]).get("s"),
+    resolveStationLocations([station("s", [139.8, 35.2])], [withHole, samePref]).get("s")
+      ?.prefecture,
   ).toBe("11");
   // overlapping different prefectures -> unresolved
   const tokyo = muni("13002", { type: "Polygon", coordinates: [rect(139.5, 35, 140.5, 36)] });
-  expect(() => resolveStationPrefectures([station("m", [139.8, 35.2])], [withHole, tokyo])).toThrow(
+  expect(() => resolveStationLocations([station("m", [139.8, 35.2])], [withHole, tokyo])).toThrow(
     /m/,
   );
   // exception applies only when nothing matches
   expect(
-    resolveStationPrefectures([station("h", [139.5, 35.5])], [withHole], { h: "13" }).get("h"),
+    resolveStationLocations([station("h", [139.5, 35.5])], [withHole], { h: "13101" }).get("h")
+      ?.prefecture,
   ).toBe("13");
 });

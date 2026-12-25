@@ -3,7 +3,7 @@ import type { PassengerTotal, RankedStation } from "./jr-ranking.ts";
 import type { Station } from "./jr-stations.ts";
 import { WALK_RADIUS_METERS, WIDE_RADIUS_METERS } from "./jr-zones.ts";
 import type { Municipality } from "./municipalities.ts";
-import { resolveStationPrefectures, wideStationIds } from "./station-prefectures.ts";
+import { resolveStationLocations } from "./station-prefectures.ts";
 
 export type SelectionAudit = {
   threshold: number;
@@ -33,7 +33,7 @@ export function isNearBasisJr(distanceMeters: number, prefecture: string): boole
  * Plan 07: keep every JR top-N station; add non-JR stations outside Tokyo
  * whose passengers exceed the JR Nth station, excluding stations sharing a
  * JR station-group ID and stations within 1,200m (4,800m in Kanagawa) of a non-Tokyo JR top-N
- * station (the wide-zone basis set, fixed before additions). Exclusion
+ * station (fixed before additions). Exclusion
  * reasons are counted without overlap in the order passengers, same ID,
  * Tokyo, proximity. Display ranks are reassigned over all adopted stations.
  */
@@ -85,11 +85,12 @@ export function selectStations(args: {
   }
 
   // Prefectures for JR basis stations and candidates in one pass.
-  const prefectures = resolveStationPrefectures(
+  const locations = resolveStationLocations(
     [...jrRanked, ...candidates.map((c) => c.station)],
     municipalities,
   );
 
+  const prefectures = new Map([...locations].map(([id, location]) => [id, location.prefecture]));
   // Basis set: non-Tokyo JR top-N stations, fixed before additions.
   const basis = jrRanked.filter((s) => prefectures.get(s.stationId) !== "13");
   const grid = new Map<string, RankedStation[]>();
@@ -161,7 +162,9 @@ export function selectStations(args: {
   return {
     stations,
     prefectures: adoptedPrefectures,
-    wideIds: wideStationIds(adoptedPrefectures),
+    wideIds: new Set(
+      stations.filter((s) => !locations.get(s.stationId)!.inTokyo23).map((s) => s.stationId),
+    ),
     audit,
   };
 }

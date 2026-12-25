@@ -1,3 +1,4 @@
+import { selectStations } from "./station-selection";
 import { expect, test } from "vitest";
 import type { LandPoint } from "./data";
 import type { RankedStation } from "./jr-ranking";
@@ -219,4 +220,32 @@ test("広域: 面は内側をくり抜き、圏外は両方をくり抜く", () 
   expect(wide.properties).toMatchObject({ count: 0, median: null });
   const outside = result.areas.find((f) => f.properties.kind === "outside")!;
   expect(outside.geometry.type).toBe("MultiPolygon");
+});
+
+test("区外駅の広域は区内にも届き、区内駅の15分圏を優先する", () => {
+  const municipalities = [
+    muni("13202", "市", rect(139.4, 35.4, 139.53, 35.6)),
+    muni("13104", "区", rect(139.53, 35.4, 139.7, 35.6)),
+  ];
+  const selected = selectStations({
+    jrRanked: [ranked("A", "市", [139.5, 35.5]), ranked("B", "区", [139.56, 35.5], 2)],
+    jrStationIds: new Set(["A", "B"]),
+    nonJrStations: [],
+    nonJrTotals: [],
+    municipalities,
+  });
+  const zones = buildZones(
+    selected.stations,
+    municipalities,
+    [139.535, 139.55, 139.59].map((x, i) => point(String(i), "13104", 100 + i, [x, 35.5])),
+    selected.wideIds,
+  );
+  expect(["0", "1", "2"].map((id) => zones.assignments.get(id)?.areaId)).toEqual([
+    "wide:A",
+    "station:B",
+    "outside:13104",
+  ]);
+  expect(zones.areas.filter((a) => a.properties.kind === "wide").map((a) => a.properties)).toEqual([
+    expect.objectContaining({ stationId: "A", count: 1, median: 100 }),
+  ]);
 });

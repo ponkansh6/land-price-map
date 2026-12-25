@@ -113,8 +113,8 @@ export function buildMapStyle() {
         filter: ["==", ["get", "kind"], "municipal"],
         paint: {
           "line-color": "#5b6b66",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.16, 8, 0.55, 12, 1.1],
-          "line-opacity": 0.72,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.12, 8, 0.4, 12, 0.8],
+          "line-opacity": 0.55,
         },
       },
       {

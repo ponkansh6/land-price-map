@@ -206,3 +206,31 @@ test("県境ではBの所在地で決め、より近い別のJR駅があれば�
   expect(run(139.98, 140.01, true)).toEqual(["A", "C"]);
   expect(run(140.01, 139.94)).toEqual(["B", "A"]);
 });
+
+test("東京23区外のJRだけ広域に追加し、非JR採用の基準は変えない", () => {
+  const jrRanked = [
+    ranked("A", "A", [139.6, 35.6], 200, 1),
+    ranked("B", "B", [139.499, 35.501], 100, 2),
+  ];
+  const result = selectStations({
+    jrRanked,
+    jrStationIds: new Set(["A", "B"]),
+    nonJrStations: [station("C", "C", [139.45, 35.6]), station("D", "D", [139.491, 35.49])],
+    nonJrTotals: ["C", "D"].map((name) => ({ name, stationId: name, passengers: 150 })),
+    municipalities: [
+      ...municipalities,
+      {
+        code: "13202",
+        name: "市",
+        geometry: { type: "Polygon", coordinates: [rect(139.4, 35.5, 139.5, 36)] },
+      },
+      {
+        code: "14101",
+        name: "区",
+        geometry: { type: "Polygon", coordinates: [rect(139.4, 35, 139.5, 35.5)] },
+      },
+    ],
+  });
+  expect(result.audit.excludedTokyo).toBe(1);
+  expect(result.wideIds).toEqual(new Set(["B", "D"]));
+});

@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert/strict";
 import {
   DATA_DIR,
   EXTRACTED_DIR,
@@ -127,7 +128,7 @@ async function main(): Promise<void> {
     `[rank] JR groups=${ranked.stats.jrGroups} excludedRows=${ranked.stats.excludedRows} top${JR_STATION_LIMIT}=${ranked.stations.length}`,
   );
 
-  // Plan 07: add qualifying non-JR stations; wide zones everywhere but Tokyo.
+  // Plan 07: add qualifying non-JR stations; wide zones outside Tokyo’s 23 wards.
   const municipalities = parseMunicipalities(
     JSON.parse(await readFile(simplifiedPath, "utf8")) as unknown,
   );
@@ -172,40 +173,91 @@ async function main(): Promise<void> {
 
   // Plan 05: supplement sparse station areas with land trades. Original
   // public stats and point assignments are not modified.
-  const tradeInputs = await loadTradeInputs(ROOT);
-  const supplement = await runSupplement({
-    root: ROOT,
-    stations: selectedStations,
-    municipalities,
-    points: zones.points,
-    inputs: tradeInputs,
-  });
-  applySupplement(zones.areas, supplement);
-  const supplemented = zones.areas.filter(
-    (a) => a.properties.kind === "station" && a.properties.tradeCount > 0,
-  );
-  console.log(
-    `[trades] rows=${tradeInputs.totalRows} eligible=${tradeInputs.trades.length} ` +
-      `assigned=${supplement.assignedCount} outsideZone=${supplement.outsideZone} ` +
-      `unassigned=${Object.values(supplement.unassignedByPrefecture).reduce((a, b) => a + b, 0)}`,
-  );
-  console.log(`[trades] excluded=${JSON.stringify(tradeInputs.excluded)}`);
-  console.log(
-    `[trades] adjustment12=${supplement.adjustment12} adjustment20=${supplement.adjustment20} ` +
-      `supplementedStations=${supplemented.length} factorMissingAdopted=${supplement.factorMissingAdopted}`,
-  );
-  for (const area of supplemented) {
-    const p = area.properties;
-    if (p.displayCount !== p.count + p.tradeCount || p.displayCount < 3) {
-      throw new Error(`補完後の件数が不正です: ${p.areaId}`);
+  if (process.argv.includes("--reuse-station-supplements")) {
+    const oldAreas: unknown = JSON.parse(
+      await readFile(path.join(OUT_DIR, "areas.geojson"), "utf8"),
+    );
+    const oldPoints: unknown = JSON.parse(
+      await readFile(path.join(OUT_DIR, "points.geojson"), "utf8"),
+    );
+    if (!isAreasCollection(oldAreas) || !isPointsCollection(oldPoints, oldAreas.features))
+      throw Error("既存データが不正です");
+    const current = buildPointsGeoJson(zones.points, zones.assignments);
+    const stationPoints = (features: typeof oldPoints.features) =>
+      new Map(
+        features.filter((f) => f.properties.kind === "station").map((f) => [f.properties.id, f]),
+      );
+    deepStrictEqual(
+      stationPoints(current.features),
+      stationPoints(oldPoints.features),
+      "駅圏の公的地点が変わりました",
+    );
+    const old = new Map(
+      oldAreas.features
+        .filter((f) => f.properties.kind === "station")
+        .map((f) => [f.properties.areaId, f.properties]),
+    );
+    for (const { properties: p } of zones.areas) {
+      if (p.kind !== "station") continue;
+      const prev = old.get(p.areaId);
+      if (!prev) throw Error("新規駅: " + p.areaId);
+      const {
+        displayCount,
+        displayMedian,
+        tradeCount,
+        tradeWindowQuarters,
+        tradeEnd,
+        tradeAdjustment,
+      } = prev;
+      Object.assign(p, {
+        displayCount,
+        displayMedian,
+        tradeCount,
+        tradeWindowQuarters,
+        tradeEnd,
+        tradeAdjustment,
+      });
+      deepStrictEqual(p, prev);
+      old.delete(p.areaId);
     }
-    const result = supplement.byStation.get(p.kind === "station" ? p.stationId : "")!;
-    const recomputed = median([
-      ...zones.points.filter((pt) => pt.areaId === p.areaId).map((pt) => pt.price),
-      ...result.adopted.map((t) => t.price),
-    ]);
-    if (recomputed !== p.displayMedian) {
-      throw new Error(`補完後の中央値が再計算と一致しません: ${p.areaId}`);
+    if (old.size) throw Error("削除駅があります");
+    console.log("[trades] reused", zones.areas.filter((f) => f.properties.tradeCount > 0).length);
+  } else {
+    const tradeInputs = await loadTradeInputs(ROOT);
+    const supplement = await runSupplement({
+      root: ROOT,
+      stations: selectedStations,
+      municipalities,
+      points: zones.points,
+      inputs: tradeInputs,
+    });
+    applySupplement(zones.areas, supplement);
+    const supplemented = zones.areas.filter(
+      (a) => a.properties.kind === "station" && a.properties.tradeCount > 0,
+    );
+    console.log(
+      `[trades] rows=${tradeInputs.totalRows} eligible=${tradeInputs.trades.length} ` +
+        `assigned=${supplement.assignedCount} outsideZone=${supplement.outsideZone} ` +
+        `unassigned=${Object.values(supplement.unassignedByPrefecture).reduce((a, b) => a + b, 0)}`,
+    );
+    console.log(`[trades] excluded=${JSON.stringify(tradeInputs.excluded)}`);
+    console.log(
+      `[trades] adjustment12=${supplement.adjustment12} adjustment20=${supplement.adjustment20} ` +
+        `supplementedStations=${supplemented.length} factorMissingAdopted=${supplement.factorMissingAdopted}`,
+    );
+    for (const area of supplemented) {
+      const p = area.properties;
+      if (p.displayCount !== p.count + p.tradeCount || p.displayCount < 3) {
+        throw new Error(`補完後の件数が不正です: ${p.areaId}`);
+      }
+      const result = supplement.byStation.get(p.kind === "station" ? p.stationId : "")!;
+      const recomputed = median([
+        ...zones.points.filter((pt) => pt.areaId === p.areaId).map((pt) => pt.price),
+        ...result.adopted.map((t) => t.price),
+      ]);
+      if (recomputed !== p.displayMedian) {
+        throw new Error(`補完後の中央値が再計算と一致しません: ${p.areaId}`);
+      }
     }
   }
   console.log(
