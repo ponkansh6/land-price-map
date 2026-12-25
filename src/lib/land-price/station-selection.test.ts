@@ -67,7 +67,7 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
     station("000005", "E", [141.0, 36.5]),
     station("000006", "F", [139.75, 35.75]),
     station("000002", "B", [140.1, 35.7]),
-    station("000007", "G", [140.1, 35.74]),
+    station("000007", "G", [140.1, 35.707]),
     station("000008", "H", [141.0, 36.5045]),
   ];
   const args = {
@@ -94,8 +94,8 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
     adoptedNonJr: 2,
   });
   expect(result.audit.nearJr[0]?.jrStationId).toBe("000002");
-  expect(result.audit.nearJr[0]?.distanceMeters).toBeGreaterThan(3600);
-  expect(result.audit.nearJr[0]?.distanceMeters).toBeLessThan(4800);
+  expect(result.audit.nearJr[0]?.distanceMeters).toBeGreaterThan(700);
+  expect(result.audit.nearJr[0]?.distanceMeters).toBeLessThan(1200);
   // input order does not change the result; JR ranks are not mutated
   const reversed = selectStations({
     ...args,
@@ -108,13 +108,19 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
   expect(jrRanked.map((s) => s.rank)).toEqual([1, 2]);
 });
 
-test("距離境界: 4,800m以内は除外、超えれば採用", () => {
-  expect(isNearBasisJr(1199)).toBe(true);
-  expect(isNearBasisJr(1200)).toBe(true);
-  expect(isNearBasisJr(1201)).toBe(true);
-  expect(isNearBasisJr(3600)).toBe(true);
-  expect(isNearBasisJr(4800)).toBe(true);
-  expect(isNearBasisJr(4800.01)).toBe(false);
+test("神奈川だけ4.8km、他県は1.2km以内を除外", () => {
+  expect([1200, 1200.01, 4800, 4800.01].map((d) => isNearBasisJr(d, "12"))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect([1200, 1200.01, 4800, 4800.01].map((d) => isNearBasisJr(d, "14"))).toEqual([
+    true,
+    true,
+    true,
+    false,
+  ]);
 });
 
 test("JR800駅＋非JR2駅で802駅を返す（結合後に800で切らない）", () => {
@@ -169,4 +175,34 @@ test("追加0件ならJR駅を維持し、候補のN02欠落・駅名不一致�
       nonJrStations: [station("000002", "C", [141, 36.5])],
     }),
   ).toThrow("000002");
+});
+
+test("県境ではBの所在地で決め、より近い別のJR駅があれば復活しない", () => {
+  const border = [
+    {
+      code: "14001",
+      name: "神奈川",
+      geometry: { type: "Polygon" as const, coordinates: [rect(139, 35, 140, 36)] },
+    },
+    {
+      code: "22001",
+      name: "静岡",
+      geometry: { type: "Polygon" as const, coordinates: [rect(140, 35, 141, 36)] },
+    },
+  ];
+  const run = (a: number, b: number, second = false) => {
+    const jrRanked = [ranked("000001", "A", [a, 35.5], 8000, 1)];
+    if (second) jrRanked.push(ranked("000002", "C", [b + 0.003, 35.5], 7000, 2));
+    return selectStations({
+      jrRanked,
+      jrStationIds: new Set(jrRanked.map((s) => s.stationId)),
+      nonJrTotals: [{ stationId: "000003", name: "B", passengers: 9000 }],
+      nonJrStations: [station("000003", "B", [b, 35.5])],
+      municipalities: border,
+    }).stations.map((s) => s.stationName);
+  };
+  expect(run(139.98, 140.01)).toEqual(["B", "A"]);
+  expect(run(140.01, 139.98)).toEqual(["A"]);
+  expect(run(139.98, 140.01, true)).toEqual(["A", "C"]);
+  expect(run(140.01, 139.94)).toEqual(["B", "A"]);
 });

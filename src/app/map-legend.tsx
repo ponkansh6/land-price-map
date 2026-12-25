@@ -53,7 +53,15 @@ export function MapLegend({ title }: { title: string }) {
         <ul className="legend-lines">
           <li>
             <span className="legend-line legend-rail" />
-            主要鉄道
+            その他の主要鉄道
+          </li>
+          <li>
+            <span className="legend-line legend-express" />
+            定期有料特急のある路線
+          </li>
+          <li>
+            <span className="legend-line legend-shinkansen" />
+            新幹線
           </li>
           <li>
             <span className="legend-line" />
@@ -69,7 +77,7 @@ export function MapLegend({ title }: { title: string }) {
           </li>
         </ul>
         <p className="legend-note">
-          主要鉄道は対象駅がある延長20km以上の路線です（地下鉄を除く）。表示境界は概略です。地点の所属は駅からの直線距離で判定しています。
+          主要鉄道は対象駅がある延長20km以上の路線です（地下鉄を除く）。有料特急が一部区間を走る場合も路線全体を太く表示します。表示境界は概略です。地点の所属は駅からの直線距離で判定しています。
         </p>
       </div>
     </section>

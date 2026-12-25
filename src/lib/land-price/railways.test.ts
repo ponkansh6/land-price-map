@@ -55,3 +55,34 @@ test("対象駅の常磐新線と北総線を残し地下鉄と短距離線を�
     rows[2].geometry.coordinates,
   ]);
 });
+test("同一線は新幹線を優先し別会社の無料特急を区別", () => {
+  const rows = [
+    ["阪急電鉄", "京都線"],
+    ["近畿日本鉄道", "京都線"],
+    ["東海旅客鉄道", "東海道新幹線"],
+  ].map(([operator, name], i) => ({
+    properties: {
+      N02_001: i === 2 ? "11" : "12",
+      N02_002: i === 2 ? "1" : "4",
+      N02_003: name,
+      N02_004: operator,
+      N02_005g: "000001",
+    },
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [139, 30 + i],
+        [140, 30 + i],
+      ],
+    },
+  }));
+  const overlap = {
+    ...rows[1],
+    geometry: { type: "LineString", coordinates: [...rows[2].geometry.coordinates].reverse() },
+  };
+  expect(selectRailways(["000001"], rows, [...rows, overlap]).classes).toEqual([
+    "regular",
+    "limitedExpress",
+    "shinkansen",
+  ]);
+});

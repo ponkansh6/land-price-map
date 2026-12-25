@@ -17,7 +17,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number) => ({
 
 const areas = {
   type: "FeatureCollection",
-  schemaVersion: 8,
+  schemaVersion: 9,
   features: [
     {
       type: "Feature",
@@ -228,7 +228,7 @@ function point(
 }
 const points = {
   type: "FeatureCollection",
-  schemaVersion: 8,
+  schemaVersion: 9,
   features: [
     point("L01:p1", "00001", "A市中央1丁目", 100000, "L01", "station:000001", [139.75, 35.7]),
     point("L02:p2", "00002", "B市駅前2丁目", 300000, "L02", "station:000001", [139.8, 35.72]),
@@ -703,4 +703,25 @@ test("鉄道が失敗しても区域を選択でき再試行できる", async ({
   await expect.poll(() => attempts).toBe(2);
   await expect(alert).toBeHidden();
   await expect(page.getByLabel("区域の詳細")).toBeVisible();
+});
+
+test("実データで新石切を選択でき、神奈川のセンター南は除外される", async ({ page }, info) => {
+  await page.unroute(overviewPath);
+  await page.unroute(detailPath);
+  await page.unroute("**/data/2026/points.geojson*");
+  await page.goto("/");
+  const search = page.getByLabel("駅名で絞り込み");
+  await expect(page.locator(".area-item").first()).toBeVisible();
+  await search.fill("センター南");
+  await expect(page.locator(".area-item")).toHaveCount(0);
+  await search.fill("新石切");
+  const detail = page.waitForResponse(/area-detail-135-34/);
+  await stationButton(page, 0, "新石切").click();
+  await expect(page.getByRole("heading", { name: "新石切駅" })).toBeVisible();
+  await detail;
+  await expect(page.locator(".point-item").first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("区域の境界を読み込んでいます…")).toBeHidden();
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("station.png") });
 });

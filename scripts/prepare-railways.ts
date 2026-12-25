@@ -27,14 +27,14 @@ if (!isAreasCollection(areas)) throw new Error("区域不正");
 const ids = areas.features
   .flatMap(({ properties: p }) => (p.kind === "station" ? [p.stationId] : []))
   .sort();
-const { lines, audit } = selectRailways(ids, stations, sections);
+const { lines, classes, audit } = selectRailways(ids, stations, sections);
 const data = {
   type: "FeatureCollection",
   version: RAIL_VERSION,
   ids,
-  features: lines.map((coordinates) => ({
+  features: lines.map((coordinates, i) => ({
     type: "Feature",
-    properties: {},
+    properties: { railClass: classes[i] },
     geometry: { type: "LineString", coordinates },
   })),
 };

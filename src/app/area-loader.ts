@@ -1,3 +1,4 @@
+import { borderFeatures } from "@/lib/land-price/borders";
 import type { GeoJSONSource } from "maplibre-gl";
 import {
   detailKey,
@@ -35,9 +36,28 @@ export function createAreaLoader(
     try {
       const response = await fetch(`/data/2026/area-detail-${key}.geojson${suffix}`, { signal });
       if (!response.ok) throw new Error("区域境界を取得できませんでした");
-      const update = readDetails(await response.json(), groups.get(key)!);
+      const data = await response.json();
+      const expected = groups.get(key)!;
+      const update = readDetails(data, expected);
+      const borders = update.flatMap(({ newGeometry }, i) => {
+        const municipal = data.features[i].municipal;
+        if (municipal === undefined) return [];
+        if (
+          !Array.isArray(municipal) ||
+          municipal.length % 2 ||
+          !municipal.every(
+            (n, i) => Number.isSafeInteger(n) && n >= 0 && (!i || n > municipal[i - 1]),
+          )
+        )
+          throw Error("境界が不正です");
+        return borderFeatures({
+          properties: expected[i].properties,
+          geometry: newGeometry,
+          municipal,
+        }).map((f) => ({ id: String(f.id), newGeometry: f.geometry }));
+      });
       if (signal.aborted) return;
-      await source.updateData({ update });
+      await source.updateData({ update: [...update, ...borders] });
       if (disposed) return;
       for (const { id, newGeometry } of update) geometries.set(id, newGeometry);
       loaded.add(key);

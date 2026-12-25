@@ -1,7 +1,7 @@
 import distance from "@turf/distance";
 import type { PassengerTotal, RankedStation } from "./jr-ranking.ts";
 import type { Station } from "./jr-stations.ts";
-import { WIDE_RADIUS_METERS } from "./jr-zones.ts";
+import { WALK_RADIUS_METERS, WIDE_RADIUS_METERS } from "./jr-zones.ts";
 import type { Municipality } from "./municipalities.ts";
 import { resolveStationPrefectures, wideStationIds } from "./station-prefectures.ts";
 
@@ -25,15 +25,14 @@ export type StationSelection = {
   audit: SelectionAudit;
 };
 
-/** Plan 07 §3.2.2: exclude stations within the full JR wide-zone radius. */
-export function isNearBasisJr(distanceMeters: number): boolean {
-  return distanceMeters <= WIDE_RADIUS_METERS;
+export function isNearBasisJr(distanceMeters: number, prefecture: string): boolean {
+  return distanceMeters <= (prefecture === "14" ? WIDE_RADIUS_METERS : WALK_RADIUS_METERS);
 }
 
 /**
  * Plan 07: keep every JR top-N station; add non-JR stations outside Tokyo
  * whose passengers exceed the JR Nth station, excluding stations sharing a
- * JR station-group ID and stations within 4,800m of a non-Tokyo JR top-N
+ * JR station-group ID and stations within 1,200m (4,800m in Kanagawa) of a non-Tokyo JR top-N
  * station (the wide-zone basis set, fixed before additions). Exclusion
  * reasons are counted without overlap in the order passengers, same ID,
  * Tokyo, proximity. Display ranks are reassigned over all adopted stations.
@@ -122,7 +121,7 @@ export function selectStations(args: {
       if (!nearest || meters < nearest.distanceMeters)
         nearest = { jrStationId: jr.stationId, distanceMeters: meters };
     }
-    if (nearest && isNearBasisJr(nearest.distanceMeters)) {
+    if (nearest && isNearBasisJr(nearest.distanceMeters, prefectures.get(station.stationId)!)) {
       audit.excludedNearJr++;
       audit.nearJr.push({ stationId: station.stationId, ...nearest });
       continue;

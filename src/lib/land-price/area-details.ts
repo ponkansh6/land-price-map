@@ -3,7 +3,11 @@ import { isRecord, validGeometry, validPosition } from "./geometry.ts";
 import { SCHEMA_VERSION } from "./schema.ts";
 
 export type Bounds = [number, number, number, number];
-export type OverviewArea = AreaFeature & { bbox: Bounds; fullResolution?: true };
+export type OverviewArea = AreaFeature & {
+  bbox: Bounds;
+  municipal?: number[];
+  fullResolution?: true;
+};
 
 export function hasBounds(area: AreaFeature): area is OverviewArea {
   if ("fullResolution" in area && area.fullResolution !== true) return false;

@@ -151,7 +151,7 @@ select {
 }
 .map-canvas-wrap {
   position: relative;
-  background: #e8f1f5;
+  background: #c8e6f3;
   height: max(360px, calc(100dvh - var(--header) - 106px));
 }
 .map-toolbar {
@@ -902,4 +902,11 @@ select {
 
 .legend-line.legend-rail {
   border-top: 2px solid #52667a;
+}
+
+.legend-line.legend-express {
+  border-top: 3px solid #55466e;
+}
+.legend-line.legend-shinkansen {
+  border-top: 4px solid #173954;
 }

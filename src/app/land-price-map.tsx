@@ -12,6 +12,7 @@ import {
 } from "@/lib/land-price/collections";
 import { SCHEMA_VERSION } from "@/lib/land-price/schema";
 import { bandForPrice, formatPrice, NO_DATA_COLOR } from "@/lib/land-price/bands";
+import { borderFeatures } from "@/lib/land-price/borders";
 import { hasBounds, type OverviewArea } from "@/lib/land-price/area-details";
 import { createAreaLoader, type DetailState } from "./area-loader";
 import { MapLegend } from "./map-legend";
@@ -445,14 +446,17 @@ export function LandPriceMap() {
     void source
       .setData({
         type: "FeatureCollection",
-        features: areas.map(
-          ({ geometry, properties: { kind, areaId, displayCount, displayMedian } }) => ({
-            type: "Feature",
-            id: areaId,
-            geometry,
-            properties: { kind, areaId, displayCount, displayMedian },
-          }),
-        ),
+        features: [
+          ...areas.flatMap(borderFeatures),
+          ...areas.map(
+            ({ geometry, properties: { kind, areaId, displayCount, displayMedian } }) => ({
+              type: "Feature" as const,
+              id: areaId,
+              geometry,
+              properties: { kind, areaId, displayCount, displayMedian },
+            }),
+          ),
+        ],
       })
       .then(() => {
         if (!active) return;

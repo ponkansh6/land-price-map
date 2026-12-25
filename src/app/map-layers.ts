@@ -34,7 +34,7 @@ export function buildMapStyle() {
       {
         id: "background",
         type: "background",
-        paint: { "background-color": "#eef2ee" },
+        paint: { "background-color": "#c8e6f3" },
       },
       {
         id: "outside-fill",
@@ -66,61 +66,62 @@ export function buildMapStyle() {
           "fill-opacity": 0.68,
         },
       },
-      {
-        id: "railway-casing",
-        type: "line",
-        source: "railways",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": "#fff",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.75, 8, 1.9, 10, 2.2, 13, 2.8],
-          "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 10, 0.45],
+      ...[
+        {
+          railClass: "regular",
+          id: "railway",
+          color: "#52667a",
+          widths: [0.45, 0.55, 0.7, 1, 1.6],
         },
-      },
-      {
-        id: "railway",
-        type: "line",
-        source: "railways",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": "#52667a",
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            4,
-            0.45,
-            6,
-            0.55,
-            8,
-            0.7,
-            10,
-            1,
-            13,
-            1.6,
-          ],
-          "line-opacity": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            4,
-            0.25,
-            6,
-            0.32,
-            8,
-            0.45,
-            10,
-            0.6,
-            13,
-            0.75,
-          ],
+        {
+          railClass: "limitedExpress",
+          id: "limitedExpress",
+          color: "#55466e",
+          widths: [0.65, 0.8, 1.05, 1.5, 2.3],
         },
-      },
+        {
+          railClass: "shinkansen",
+          id: "shinkansen",
+          color: "#173954",
+          widths: [0.85, 1.05, 1.4, 2, 3.1],
+        },
+      ].flatMap(({ railClass, id, color, widths }) =>
+        [true, false].map((casing) => ({
+          id: casing ? id + "-casing" : id,
+          type: "line",
+          source: "railways",
+          filter: ["==", ["get", "railClass"], railClass],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": casing ? "#fff" : color,
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              ...[4, 6, 8, 10, 13].flatMap((z, i) => [z, widths[i] + (casing ? 1.2 : 0)]),
+            ],
+            "line-opacity": casing
+              ? ["interpolate", ["linear"], ["zoom"], 6, 0, 10, 0.45]
+              : ["interpolate", ["linear"], ["zoom"], 4, 0.25, 6, 0.32, 8, 0.45, 10, 0.6, 13, 0.75],
+          },
+        })),
+      ),
       {
         id: "areas-outline",
         type: "line",
         source: "areas",
-        filter: ["==", ["get", "kind"], "outside"],
+        filter: ["==", ["get", "kind"], "municipal"],
+        paint: {
+          "line-color": "#5b6b66",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.16, 8, 0.55, 12, 1.1],
+          "line-opacity": 0.9,
+        },
+      },
+      {
+        id: "prefecture-outline",
+        type: "line",
+        source: "areas",
+        filter: ["==", ["get", "kind"], "prefecture"],
         paint: {
           "line-color": "#5b6b66",
           "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.7, 12, 1.4],

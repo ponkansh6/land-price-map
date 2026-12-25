@@ -1,3 +1,5 @@
+import { services } from "./railway-services.ts";
+import { railClasses, type RailClass } from "./railway-format.ts";
 import { distance } from "@turf/distance";
 import { validRailLine } from "./railway-format.ts";
 // N02-25 names matched to https://www.jametro.or.jp/subway/japan/ (2026-12-25).
@@ -80,7 +82,7 @@ export function selectRailways(ids: string[], stations: Row[], sections: Row[]) 
     if (type !== "LineString" || !validRailLine(coordinates)) throw new Error("鉄道線不正 " + key);
     group.add(canonical(coordinates));
   }
-  const output = new Set<string>(),
+  const output = new Map<string, RailClass>(),
     audit = [];
   for (const [key, group] of routes) {
     if (!group.size) throw new Error("区間なし " + key);
@@ -95,18 +97,28 @@ export function selectRailways(ids: string[], stations: Row[], sections: Row[]) 
       : longEnough(meters)
         ? "included"
         : "short";
-    audit.push({ key, meters, reason });
+    const railClass = services.get(key);
+    audit.push({ key, meters, reason, railClass });
     if (reason !== "included") continue;
     for (const line of lines) {
       const rounded = line
         .map((p) => p.map((x) => Number(x.toFixed(5))))
         .filter((p, i, a) => !i || String(p) !== String(a[i - 1]));
       if (!validRailLine(rounded)) throw new Error("丸め後の縮退 " + key);
-      output.add(canonical(rounded));
+      if (!railClass) throw Error("未分類 " + key);
+      const id = canonical(rounded),
+        old = output.get(id);
+      if (!old || railClasses.indexOf(old) < railClasses.indexOf(railClass))
+        output.set(id, railClass);
     }
   }
   if (!output.size) throw new Error("対象鉄道なし");
-  return { lines: [...output].sort().map((s): number[][] => JSON.parse(s)), audit };
+  const keys = [...output.keys()].sort();
+  return {
+    classes: keys.map((k) => output.get(k)!),
+    lines: keys.map((s): number[][] => JSON.parse(s)),
+    audit,
+  };
 }
 
 // Douglas–Peucker in a local metric plane, preserving section endpoints.

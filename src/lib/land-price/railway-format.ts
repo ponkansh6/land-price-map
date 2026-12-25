@@ -1,6 +1,8 @@
 import type { FeatureCollection, MultiLineString } from "geojson";
 import { validPosition, isRecord } from "./geometry.ts";
-export const RAIL_VERSION = 1;
+export const RAIL_VERSION = 2;
+export const railClasses = ["regular", "limitedExpress", "shinkansen"] as const;
+export type RailClass = (typeof railClasses)[number];
 export function validRailLine(line: unknown): line is number[][] {
   return (
     Array.isArray(line) &&
@@ -15,16 +17,20 @@ export function readRailways(data: unknown): FeatureCollection<MultiLineString> 
     data.type === "FeatureCollection" &&
     data.version === RAIL_VERSION &&
     Array.isArray(data.features) &&
-    data.features.length === 1
+    data.features.length === railClasses.length
   ) {
-    const f = data.features[0],
-      lines = f?.geometry?.coordinates;
     if (
-      f?.type === "Feature" &&
-      f.geometry?.type === "MultiLineString" &&
-      Array.isArray(lines) &&
-      lines.length &&
-      lines.every(validRailLine)
+      data.features.every((f, i) => {
+        const lines = f?.geometry?.coordinates;
+        return (
+          f?.properties?.railClass === railClasses[i] &&
+          f?.type === "Feature" &&
+          f.geometry?.type === "MultiLineString" &&
+          Array.isArray(lines) &&
+          lines.length &&
+          lines.every(validRailLine)
+        );
+      })
     )
       return data as unknown as FeatureCollection<MultiLineString>;
   }
