@@ -537,8 +537,8 @@ test("区域の内訳と合わない地点データを部分表示せず再試�
 test("駅圏の境界のすぐ外側はクリックした自治体を選ぶ", async ({ page }) => {
   // Put the boundary on the initial map's central meridian.
   const features = [
-    { ...areas.features[2], geometry: rect(110, 15, 134.5, 55) },
-    { ...areas.features[0], geometry: rect(134.5, 15, 160, 55) },
+    { ...areas.features[2], geometry: rect(110, 15, 137.7, 55) },
+    { ...areas.features[0], geometry: rect(137.7, 15, 160, 55) },
     ...areas.features.slice(3),
   ];
   await stubAreas(page, { ...areas, features });
@@ -659,14 +659,14 @@ test("境界の取得に失敗しても一覧と詳細を使え、再試行後�
 
 test("選択せずに拡大しても表示範囲の境界に更新され、地図から選べる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const station = { ...areas.features[1], geometry: rect(133, 33, 136, 38) };
+  const station = { ...areas.features[1], geometry: rect(136, 37, 139, 40) };
   await stubAreas(page, { ...areas, features: [station] });
   // Only the detailed geometry includes the center of the map.
   await page.route(overviewPath, (route) =>
     route.fulfill({
       json: {
         ...areas,
-        features: [{ ...station, bbox: [133, 33, 136, 38], geometry: rect(133, 33, 133.1, 33.1) }],
+        features: [{ ...station, bbox: [136, 37, 139, 40], geometry: rect(136, 37, 136.1, 37.1) }],
       },
     }),
   );
@@ -678,7 +678,7 @@ test("選択せずに拡大しても表示範囲の境界に更新され、地�
   await expect(stationButton(page, 2, "T")).toBeVisible();
   const zoomIn = page.locator(".maplibregl-ctrl-zoom-in");
   for (let i = 0; i < 5; i++) await zoomIn.click();
-  await expect.poll(() => requests).toEqual(["/data/2026/area-detail-134-35.geojson.br"]);
+  await expect.poll(() => requests).toEqual(["/data/2026/area-detail-137-38.geojson.br"]);
   const canvas = page.locator(".maplibregl-canvas");
   await expect(async () => {
     await canvas.click();
@@ -724,4 +724,25 @@ test("実データで新石切を選択でき、神奈川のセンター南は�
   await expect(page.getByText("区域の境界を読み込んでいます…")).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("station.png") });
+});
+
+test("海上の駅圏は選択できず、陸上だけ選べる", async ({ page }) => {
+  const station = {
+    ...areas.features[1],
+    geometry: rect(120, 20, 155, 52),
+    fullResolution: true,
+    coastalDisplay: { fill: rect(120, 20, 137, 52), outline: null },
+  };
+  await stubAreas(page, { ...areas, features: [station] });
+  await page.goto("/");
+  const canvas = page.locator(".maplibregl-canvas");
+  await expect(canvas).toBeVisible();
+  const heading = page.getByRole("heading", { name: "T駅", exact: true });
+  await expect(async () => {
+    const box = (await canvas.boundingBox())!;
+    await canvas.click({ position: { x: box.width / 2 - 90, y: box.height / 2 } });
+    await expect(heading).toBeVisible({ timeout: 600 });
+  }).toPass({ timeout: 8000 });
+  await canvas.click();
+  await expect(heading).toBeHidden();
 });

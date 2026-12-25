@@ -13,7 +13,7 @@ import {
 import { SCHEMA_VERSION } from "@/lib/land-price/schema";
 import { bandForPrice, formatPrice, NO_DATA_COLOR } from "@/lib/land-price/bands";
 import { borderFeatures } from "@/lib/land-price/borders";
-import { hasBounds, type OverviewArea } from "@/lib/land-price/area-details";
+import { displayFeatures, hasBounds, type OverviewArea } from "@/lib/land-price/area-details";
 import { createAreaLoader, type DetailState } from "./area-loader";
 import { MapLegend } from "./map-legend";
 import { buildMapStyle, INITIAL_BOUNDS } from "./map-layers";
@@ -34,7 +34,7 @@ type MapInstance = import("maplibre-gl").Map;
 
 const EMPTY_POINTS: FeatureCollection = { type: "FeatureCollection", features: [] };
 const DATA_SUFFIX = `${process.env.NODE_ENV === "production" ? ".br" : ""}?v=${SCHEMA_VERSION}`;
-const DATA_URL = `/data/2026/area-overview.geojson${DATA_SUFFIX}`;
+const DATA_URL = `/data/2026/area-overview.geojson${DATA_SUFFIX}&coast=1`;
 const POINTS_URL = `/data/2026/points.geojson${DATA_SUFFIX}`;
 const PAGE_SIZE = 40;
 
@@ -82,7 +82,7 @@ export function LandPriceMap() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapInstance | null>(null);
   const loaderRef = useRef<ReturnType<typeof createAreaLoader> | null>(null);
-  const areasRef = useRef<AreaFeature[]>([]);
+  const areasRef = useRef<OverviewArea[]>([]);
   const pointsRef = useRef<PointFeature[]>([]);
   const pointsLoadedRef = useRef(false);
   const pointsLoadingRef = useRef(false);
@@ -225,8 +225,8 @@ export function LandPriceMap() {
     const a = areasRef.current.find((x) => x.properties.areaId === sel.areaId);
     const geometry = loaderRef.current?.geometries.get(sel.areaId) ?? a?.geometry;
     src.setData(
-      geometry
-        ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry }] }
+      a && geometry
+        ? { type: "FeatureCollection", features: displayFeatures(a, geometry) }
         : EMPTY_POINTS,
     );
   }, [mapReady]);
@@ -446,17 +446,7 @@ export function LandPriceMap() {
     void source
       .setData({
         type: "FeatureCollection",
-        features: [
-          ...areas.flatMap(borderFeatures),
-          ...areas.map(
-            ({ geometry, properties: { kind, areaId, displayCount, displayMedian } }) => ({
-              type: "Feature" as const,
-              id: areaId,
-              geometry,
-              properties: { kind, areaId, displayCount, displayMedian },
-            }),
-          ),
-        ],
+        features: [...areas.flatMap(borderFeatures), ...areas.flatMap((a) => displayFeatures(a))],
       })
       .then(() => {
         if (!active) return;
@@ -464,7 +454,7 @@ export function LandPriceMap() {
         loaderRef.current = createAreaLoader(
           areas,
           source,
-          DATA_SUFFIX,
+          DATA_SUFFIX + "&coast=1",
           setDetailState,
           updateSelectionSource,
         );

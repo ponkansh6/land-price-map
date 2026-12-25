@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildMapStyle } from "./map-layers";
+import { buildMapStyle, INITIAL_BOUNDS } from "./map-layers";
 test("全国表示から主要鉄道を描き外部背景を要求しない", () => {
   const style = buildMapStyle();
   expect(style.sources).not.toHaveProperty("gsi");
@@ -29,3 +29,17 @@ test("各ズームで新幹線、特急、一般の順。県境は旧幅を維�
     expect(widths("limitedExpress")[i]).toBeGreaterThan(widths("railway")[i]);
   }
 });
+test("市境だけ淡くする", () => {
+  const layers = buildMapStyle().layers;
+  expect(layers.find((l) => l.id === "areas-outline")?.paint).toMatchObject({
+    "line-opacity": 0.72,
+  });
+  expect(layers.find((l) => l.id === "prefecture-outline")?.paint).toMatchObject({
+    "line-opacity": 0.9,
+  });
+});
+test("北海道から九州の本島を収める", () =>
+  expect(INITIAL_BOUNDS).toEqual([
+    [129.3, 30.8],
+    [146.1, 45.7],
+  ]));

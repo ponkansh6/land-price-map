@@ -1,8 +1,8 @@
 import { areaFillColorExpression, pointCircleColorExpression } from "@/lib/land-price/bands";
 
 export const INITIAL_BOUNDS: [[number, number], [number, number]] = [
-  [122.5, 24],
-  [146.5, 45.8],
+  [129.3, 30.8],
+  [146.1, 45.7],
 ];
 
 export function buildMapStyle() {
@@ -114,7 +114,7 @@ export function buildMapStyle() {
         paint: {
           "line-color": "#5b6b66",
           "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.16, 8, 0.55, 12, 1.1],
-          "line-opacity": 0.9,
+          "line-opacity": 0.72,
         },
       },
       {
@@ -132,7 +132,11 @@ export function buildMapStyle() {
         id: "wide-outline",
         type: "line",
         source: "areas",
-        filter: ["==", ["get", "kind"], "wide"],
+        filter: [
+          "all",
+          ["!", ["has", "clipped"]],
+          ["in", ["get", "kind"], ["literal", ["wide", "wide-edge"]]],
+        ],
         paint: {
           "line-color": "#173d36",
           "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 10, 1, 12, 2],
@@ -144,7 +148,11 @@ export function buildMapStyle() {
         id: "station-outline",
         type: "line",
         source: "areas",
-        filter: ["==", ["get", "kind"], "station"],
+        filter: [
+          "all",
+          ["!", ["has", "clipped"]],
+          ["in", ["get", "kind"], ["literal", ["station", "station-edge"]]],
+        ],
         paint: {
           "line-color": "#173d36",
           "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.4, 10, 0.8, 12, 1.7],
@@ -176,6 +184,7 @@ export function buildMapStyle() {
       },
       {
         id: "selection-line",
+        filter: ["!", ["has", "clipped"]],
         type: "line",
         source: "selection",
         paint: {

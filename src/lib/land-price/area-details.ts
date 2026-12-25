@@ -1,3 +1,4 @@
+import type { Feature, Polygon, MultiPolygon, LineString, MultiLineString } from "geojson";
 import type { AreaFeature } from "./jr-zones.ts";
 import { isRecord, validGeometry, validPosition } from "./geometry.ts";
 import { SCHEMA_VERSION } from "./schema.ts";
@@ -5,12 +6,42 @@ import { SCHEMA_VERSION } from "./schema.ts";
 export type Bounds = [number, number, number, number];
 export type OverviewArea = AreaFeature & {
   bbox: Bounds;
+  coastalDisplay?: {
+    fill: Polygon | MultiPolygon | null;
+    outline: LineString | MultiLineString | null;
+  };
   municipal?: number[];
   fullResolution?: true;
 };
 
 export function hasBounds(area: AreaFeature): area is OverviewArea {
   if ("fullResolution" in area && area.fullResolution !== true) return false;
+  if ("coastalDisplay" in area) {
+    const c = area.coastalDisplay;
+    if (
+      !("fullResolution" in area) ||
+      area.properties.kind === "outside" ||
+      !isRecord(c) ||
+      (c.fill !== null && !validGeometry(c.fill))
+    )
+      return false;
+    const line = c.outline;
+    if (line !== null) {
+      if (!isRecord(line)) return false;
+      const lines =
+        line.type === "LineString"
+          ? [line.coordinates]
+          : line.type === "MultiLineString"
+            ? line.coordinates
+            : null;
+      if (
+        !Array.isArray(lines) ||
+        !lines.length ||
+        !lines.every((l) => Array.isArray(l) && l.length >= 2 && l.every(validPosition))
+      )
+        return false;
+    }
+  }
   const b = area.bbox;
   return (
     Array.isArray(b) &&
@@ -82,4 +113,27 @@ export function readDetails(value: unknown, expected: OverviewArea[]) {
       throw new Error("区域境界データの形式が不正です");
     return { id: properties.areaId, newGeometry: feature.geometry };
   });
+}
+
+export function displayFeatures(area: OverviewArea, geometry = area.geometry): Feature[] {
+  const { kind, areaId, displayCount, displayMedian } = area.properties;
+  const properties = { kind, areaId, displayCount, displayMedian };
+  const c = area.coastalDisplay;
+  if (!c) return [{ type: "Feature", id: areaId, properties, geometry }];
+  const features: Feature[] = [];
+  if (c.fill)
+    features.push({
+      type: "Feature",
+      id: areaId,
+      properties: { ...properties, clipped: true },
+      geometry: c.fill,
+    });
+  if (c.outline)
+    features.push({
+      type: "Feature",
+      id: "outline:" + areaId,
+      properties: { kind: kind + "-edge" },
+      geometry: c.outline,
+    });
+  return features;
 }

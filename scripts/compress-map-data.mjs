@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import mapshaper from "mapshaper";
-import { detailKey, geometryBounds } from "../src/lib/land-price/area-details.ts";
+import { detailKey, geometryBounds, hasBounds } from "../src/lib/land-price/area-details.ts";
 import { pointInGeometry, validGeometry } from "../src/lib/land-price/geometry.ts";
 import { isAreasCollection } from "../src/lib/land-price/collections.ts";
 
@@ -23,6 +24,9 @@ async function publish(name, data) {
 
 const input = await readFile(`${dir}/areas.geojson`);
 const areas = JSON.parse(input);
+const { zones, hash } = JSON.parse(await readFile("data/coastal-zones.json", "utf8"));
+if (hash !== createHash("sha256").update(input).digest("hex") || !Object.keys(zones).length)
+  throw Error("pnpm data:prepare-coastal-zones を実行してください");
 const points = await readFile(`${dir}/points.geojson`);
 const pointsByArea = Object.groupBy(
   JSON.parse(points).features,
@@ -75,6 +79,15 @@ const chunks = new Map();
 const overview = areas.features.map(({ properties, geometry }, index) => {
   const { areaId } = properties;
   const originalBounds = geometryBounds(geometry);
+  if (zones[areaId])
+    return {
+      type: "Feature",
+      properties,
+      bbox: originalBounds,
+      geometry,
+      fullResolution: true,
+      coastalDisplay: zones[areaId],
+    };
   const originalArea = planarArea(geometry);
   const detail = details[index];
   // Keep the source when rounding removes a distant island or a thin polygon.
@@ -119,7 +132,7 @@ const collection = (features) => ({
   schemaVersion: areas.schemaVersion,
   features,
 });
-if (!isAreasCollection(collection(overview)))
+if (!overview.every(hasBounds) || !isAreasCollection(collection(overview)))
   throw new Error("簡略化した区域データの形式が不正です");
 await Promise.all(
   [...chunks].map(([key, features]) =>
