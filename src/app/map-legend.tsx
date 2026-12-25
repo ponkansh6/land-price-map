@@ -52,6 +52,10 @@ export function MapLegend({ title }: { title: string }) {
       <div id="legend-body" hidden={!open}>
         <ul className="legend-lines">
           <li>
+            <span className="legend-line legend-rail" />
+            主要鉄道
+          </li>
+          <li>
             <span className="legend-line" />
             駅圏 15分以内
           </li>
@@ -65,7 +69,7 @@ export function MapLegend({ title }: { title: string }) {
           </li>
         </ul>
         <p className="legend-note">
-          表示境界は概略です。地点の所属は駅からの直線距離で判定しています。
+          主要鉄道は対象駅がある延長20km以上の路線です（地下鉄を除く）。表示境界は概略です。地点の所属は駅からの直線距離で判定しています。
         </p>
       </div>
     </section>

@@ -1,27 +1,21 @@
 import { areaFillColorExpression, pointCircleColorExpression } from "@/lib/land-price/bands";
 
-export const GSI_PALE_TILES = "https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png";
-export const GSI_ATTRIBUTION =
-  '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noreferrer">出典：国土地理院</a>';
-
 export const INITIAL_BOUNDS: [[number, number], [number, number]] = [
   [122.5, 24],
   [146.5, 45.8],
 ];
 
-export function buildMapStyle(): Record<string, unknown> {
+export function buildMapStyle() {
   const stationOutlineOpacity = ["interpolate", ["linear"], ["zoom"], 8, 0, 10, 0.35, 12, 0.95];
 
   return {
     version: 8,
     sources: {
-      gsi: {
-        type: "raster",
-        tiles: [GSI_PALE_TILES],
-        tileSize: 256,
-        attribution: GSI_ATTRIBUTION,
-        minzoom: 2,
-        maxzoom: 18,
+      railways: {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        attribution:
+          '<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html" target="_blank" rel="noreferrer">国土数値情報（鉄道）加工</a>',
       },
       areas: {
         type: "geojson",
@@ -41,12 +35,6 @@ export function buildMapStyle(): Record<string, unknown> {
         id: "background",
         type: "background",
         paint: { "background-color": "#eef2ee" },
-      },
-      {
-        id: "gsi-pale",
-        type: "raster",
-        source: "gsi",
-        paint: { "raster-opacity": 0.9, "raster-saturation": -0.15 },
       },
       {
         id: "outside-fill",
@@ -76,6 +64,56 @@ export function buildMapStyle(): Record<string, unknown> {
         paint: {
           "fill-color": areaFillColorExpression(),
           "fill-opacity": 0.68,
+        },
+      },
+      {
+        id: "railway-casing",
+        type: "line",
+        source: "railways",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#fff",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.75, 8, 1.9, 10, 2.2, 13, 2.8],
+          "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0, 10, 0.45],
+        },
+      },
+      {
+        id: "railway",
+        type: "line",
+        source: "railways",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#52667a",
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            0.45,
+            6,
+            0.55,
+            8,
+            0.7,
+            10,
+            1,
+            13,
+            1.6,
+          ],
+          "line-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            0.25,
+            6,
+            0.32,
+            8,
+            0.45,
+            10,
+            0.6,
+            13,
+            0.75,
+          ],
         },
       },
       {

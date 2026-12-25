@@ -240,7 +240,6 @@ const points = {
   ],
 };
 
-const TRANSPARENT_PNG = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
 const stationButton = (page: Page, _rank: number, name: string) =>
   page.getByRole("button", { name: `${name}駅 15分以内`, exact: true });
 const muniButton = (page: Page, name: string) =>
@@ -277,9 +276,6 @@ async function stub(page: Page) {
   await stubAreas(page, areas);
   await page.route("**/data/2026/points.geojson*", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(points) }),
-  );
-  await page.route("**/cyberjapandata.gsi.go.jp/**", (route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: TRANSPARENT_PNG }),
   );
 }
 test.beforeEach(async ({ page }) => {
@@ -621,12 +617,15 @@ test("本番の圧縮データで一覧を表示し、地点は選択まで取�
   });
   await page.goto("/");
   await expect(page.locator(".area-item").first()).toBeVisible();
-  expect(requests).toEqual(["/data/2026/area-overview.geojson.br"]);
+  await expect
+    .poll(() => [...requests].sort())
+    .toEqual(["/data/2026/area-overview.geojson.br", "/data/2026/railway-overview.geojson.br"]);
   await page.locator(".area-band-btn").filter({ hasText: "池袋" }).first().click();
   await expect(page.locator(".point-item").first()).toBeVisible();
   await expect.poll(() => requests).toContain("/data/2026/area-detail-139-35.geojson.br");
   await expect(page.getByText("区域の境界を読み込んでいます…")).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: "境界" })).toHaveCount(0);
+  expect(requests.filter((p) => p.includes("railway"))).toHaveLength(1);
   expect(requests).toContain("/data/2026/points.geojson.br");
   expect(requests).not.toContain("/data/2026/areas.geojson.br");
   expect(requests).not.toContain("/data/2026/area-detail-135-34.geojson.br");
@@ -688,4 +687,20 @@ test("選択せずに拡大しても表示範囲の境界に更新され、地�
     });
   }).toPass({ timeout: 8000 });
   expect(requests).toHaveLength(1);
+});
+
+test("鉄道が失敗しても区域を選択でき再試行できる", async ({ page }) => {
+  let attempts = 0;
+  await page.route("**/railway-overview.geojson*", (route) =>
+    ++attempts === 1 ? route.fulfill({ status: 404 }) : route.continue(),
+  );
+  await page.goto("/");
+  const alert = page.getByRole("alert").filter({ hasText: "鉄道路線" });
+  await expect(alert).toBeVisible();
+  await page.locator(".area-band-btn").first().click();
+  await expect(page.getByLabel("区域の詳細")).toBeVisible();
+  await alert.getByRole("button").click();
+  await expect.poll(() => attempts).toBe(2);
+  await expect(alert).toBeHidden();
+  await expect(page.getByLabel("区域の詳細")).toBeVisible();
 });

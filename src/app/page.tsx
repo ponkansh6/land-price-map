@@ -116,15 +116,9 @@ export default function Home() {
               （出典表示により利用・加工可）
             </li>
             <li>
-              背景地図:{" "}
-              <a
-                href="https://maps.gsi.go.jp/development/ichiran.html"
-                target="_blank"
-                rel="noreferrer"
-              >
-                国土地理院タイル（淡色地図）
-              </a>
-              （出典：国土地理院）
+              主要鉄道はN02の線形状から延長を概算し、対象駅のある20km以上の路線を許容差5mで簡略化して表示しています。
+              <a href="https://www.jametro.or.jp/subway/japan/">日本地下鉄協会の一覧</a>
+              にある路線は、つくばエクスプレスと北総線を除き非表示です。
             </li>
             <li className="footer-note">
               直線1.2km・4.8kmは道路や勾配を考慮しない近似です。乗降客数は公表値の集計で、乗換重複や非公開・集計差があり得ます。中央値は住宅地の公示・調査地点の値（一部の駅圏は土地取引を含む参考値）で、査定額ではなく、駅周辺すべての土地価格や相場を保証するものではありません。

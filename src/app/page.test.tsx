@@ -14,7 +14,8 @@ test("トップページをサーバー側で描画できる", () => {
 test("出典と加工内容が読める", () => {
   const html = renderToStaticMarkup(<Home />);
   expect(html).toContain("国土交通省");
-  expect(html).toContain("国土地理院");
+  expect(html).not.toContain("淡色地図");
+  expect(html).toContain("つくばエクスプレスと北総線");
   expect(html).toContain("CC BY 4.0");
   expect(html).toContain("2024年度");
   expect(html).toContain("直線1.2km");

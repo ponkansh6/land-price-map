@@ -17,6 +17,12 @@ import { createAreaLoader, type DetailState } from "./area-loader";
 import { MapLegend } from "./map-legend";
 import { buildMapStyle, INITIAL_BOUNDS } from "./map-layers";
 
+import { RAIL_VERSION, readRailways } from "@/lib/land-price/railway-format";
+const railUrl =
+  "/data/2026/railway-overview.geojson" +
+  (process.env.NODE_ENV === "production" ? ".br" : "") +
+  "?v=rail-" +
+  RAIL_VERSION;
 let workerUrlSet = false;
 
 type Selection = { areaId: string; pointId: string | null; fitBounds?: boolean } | null;
@@ -342,7 +348,7 @@ export function LandPriceMap() {
         mapRef.current = map;
         map.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
         map.addControl(new ml.AttributionControl({ compact: true }), "bottom-right");
-        // The price layers can render independently of remote raster tiles.
+
         map.on("style.load", () => {
           if (cancelled) return;
           setMapReady(true);
@@ -407,6 +413,28 @@ export function LandPriceMap() {
       if (mapRef.current === localMap) mapRef.current = null;
     };
   }, [applyZoomState, refreshDetails, setQuery]);
+
+  const [railError, setRailError] = useState(false);
+  const [railAttempt, retryRail] = useState(0);
+  useEffect(() => {
+    if (!mapReady) return;
+    const source = mapRef.current?.getSource<GeoJSONSource>("railways");
+    if (!source) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load(target: GeoJSONSource) {
+      try {
+        const response = await fetch(railUrl, { signal });
+        if (!response.ok) throw new Error("鉄道の取得失敗");
+        const data = readRailways(await response.json());
+        if (!signal.aborted) await target.setData(data);
+      } catch {
+        if (!signal.aborted) setRailError(true);
+      }
+    }
+    void load(source);
+    return () => controller.abort();
+  }, [mapReady, railAttempt]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -672,6 +700,21 @@ export function LandPriceMap() {
                 <p className="status-pill" role="status">
                   区域の境界を読み込んでいます…
                 </p>
+              )}
+              {railError && (
+                <div className="status-pill status-pill-error" role="alert">
+                  <span>鉄道路線を表示できません。</span>
+                  <button
+                    className="status-pill-action"
+                    type="button"
+                    onClick={() => {
+                      setRailError(false);
+                      retryRail((n) => n + 1);
+                    }}
+                  >
+                    再試行
+                  </button>
+                </div>
               )}
               {detailState === "error" && (
                 <div className="status-pill status-pill-error" role="alert">

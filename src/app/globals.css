@@ -899,3 +899,7 @@ select {
     scroll-behavior: auto !important;
   }
 }
+
+.legend-line.legend-rail {
+  border-top: 2px solid #52667a;
+}

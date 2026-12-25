@@ -116,3 +116,33 @@ await Promise.all(
 );
 await publish("area-overview", JSON.stringify(collection(overview)));
 if (!dev) await publish("points", points);
+
+import { simplifyRail } from "../src/lib/land-price/railways.ts";
+import { validRailLine, RAIL_VERSION, readRailways } from "../src/lib/land-price/railway-format.ts";
+const rails = JSON.parse(await readFile(dir + "/railways.geojson", "utf8"));
+const ids = areas.features
+  .flatMap(({ properties: p }) => (p.kind === "station" ? [p.stationId] : []))
+  .sort();
+if (
+  rails.version !== RAIL_VERSION ||
+  rails.type !== "FeatureCollection" ||
+  JSON.stringify(ids) !== JSON.stringify(rails.ids)
+)
+  throw new Error("鉄道データを pnpm data:prepare-railways で再生成してください");
+const coordinates = rails.features.map(({ geometry }) => {
+  if (geometry.type !== "LineString" || !validRailLine(geometry.coordinates))
+    throw new Error("鉄道線不正");
+  return simplifyRail(geometry.coordinates);
+});
+await publish(
+  "railway-overview",
+  JSON.stringify(
+    readRailways({
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates } },
+      ],
+      version: RAIL_VERSION,
+    }),
+  ),
+);

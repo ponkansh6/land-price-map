@@ -19,3 +19,4 @@ public/data/2026/*.geojson.br
 
 public/data/2026/area-overview.geojson
 public/data/2026/area-detail-*.geojson
+public/data/2026/railway-overview.geojson
