@@ -12,16 +12,23 @@ test("海色と3種類の鉄道、県境", () => {
   const layers = buildMapStyle().layers;
   expect(layers[0].paint).toMatchObject({ "background-color": "#c8e6f3" });
   expect(layers.map((l) => l.id)).toEqual(
-    expect.arrayContaining(["railway", "limitedExpress", "shinkansen", "prefecture-outline"]),
+    expect.arrayContaining([
+      "railway",
+      "limitedExpress",
+      "shinkansen",
+      "prefecture-outline",
+      "other-outline",
+    ]),
   );
 });
-test("各ズームで新幹線、特急、一般の順。県境は旧幅を維持", () => {
+test("各ズームで新幹線、特急、一般の順。県境だけ少し太くし残りの輪郭は旧幅", () => {
   const layers = buildMapStyle().layers;
   function widths(id: string) {
     const p = layers.find((l) => l.id === id)!.paint as Record<string, unknown>;
     return (p["line-width"] as number[]).filter((_, i) => i >= 4 && i % 2 === 0);
   }
-  expect(widths("prefecture-outline")).toEqual([0.2, 0.7, 1.4]);
+  expect(widths("prefecture-outline")).toEqual([0.24, 0.82, 1.65]);
+  expect(widths("other-outline")).toEqual([0.2, 0.7, 1.4]);
   expect(widths("areas-outline")).toEqual([0.12, 0.4, 0.8]);
   expect(widths("railway")).toEqual([0.45, 0.55, 0.7, 1, 1.6]);
   for (let i = 0; i < 5; i++) {
@@ -37,6 +44,15 @@ test("市境だけ淡くする", () => {
   expect(layers.find((l) => l.id === "prefecture-outline")?.paint).toMatchObject({
     "line-opacity": 0.9,
   });
+  expect(layers.find((l) => l.id === "other-outline")?.paint).toMatchObject({
+    "line-color": "#5b6b66",
+    "line-opacity": 0.9,
+  });
+  expect(layers.find((l) => l.id === "other-outline")?.filter).toEqual([
+    "==",
+    ["get", "kind"],
+    "other-outline",
+  ]);
 });
 test("北海道から九州の本島を収める", () =>
   expect(INITIAL_BOUNDS).toEqual([

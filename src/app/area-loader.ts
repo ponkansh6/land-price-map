@@ -40,20 +40,22 @@ export function createAreaLoader(
       const expected = groups.get(key)!;
       const update = readDetails(data, expected);
       const borders = update.flatMap(({ newGeometry }, i) => {
-        const municipal = data.features[i].municipal;
-        if (municipal === undefined) return [];
-        if (
-          !Array.isArray(municipal) ||
-          municipal.length % 2 ||
-          !municipal.every(
-            (n, i) => Number.isSafeInteger(n) && n >= 0 && (!i || n > municipal[i - 1]),
+        const { municipal, prefectural } = data.features[i];
+        if (municipal === undefined && prefectural === undefined) return [];
+        for (const runs of [municipal, prefectural]) {
+          if (runs === undefined) continue;
+          if (
+            !Array.isArray(runs) ||
+            runs.length % 2 ||
+            !runs.every((n, j) => Number.isSafeInteger(n) && n >= 0 && (!j || n > runs[j - 1]))
           )
-        )
-          throw Error("境界が不正です");
+            throw Error("境界が不正です");
+        }
         return borderFeatures({
           properties: expected[i].properties,
           geometry: newGeometry,
           municipal,
+          prefectural,
         }).map((f) => ({ id: String(f.id), newGeometry: f.geometry }));
       });
       if (signal.aborted) return;

@@ -111,3 +111,83 @@ test("全国表示ですでに詳細な形状を使っている区域は再取�
   expect(fetchMock).not.toHaveBeenCalled();
   loader.dispose();
 });
+
+test("詳細読込で市区町村境・県境・残りの輪郭を新しい座標に更新し、不正な辺配列を拒否する", async () => {
+  const rectArea = area("12101", 139.9);
+  rectArea.geometry = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [139.9, 35],
+        [140.3, 35],
+        [140.3, 35.5],
+        [139.9, 35.5],
+        [139.9, 35],
+      ],
+    ],
+  };
+  rectArea.bbox = geometryBounds(rectArea.geometry);
+  const detail = (municipal: unknown, prefectural: unknown) => ({
+    type: "FeatureCollection",
+    schemaVersion: SCHEMA_VERSION,
+    features: [
+      {
+        type: "Feature",
+        id: rectArea.properties.areaId,
+        geometry: rectArea.geometry,
+        properties: null,
+        municipal,
+        prefectural,
+      },
+    ],
+  });
+  const updateData = vi.fn().mockResolvedValue(undefined);
+  const status = vi.fn();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(detail([0, 1], [1, 2]))));
+  const loader = createAreaLoader([rectArea], { updateData }, "", status, vi.fn());
+  loader.refresh(rectArea.bbox);
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith("idle"));
+  const update = updateData.mock.calls[0][0].update;
+  expect(update.map((u: { id: string }) => u.id)).toEqual([
+    rectArea.properties.areaId,
+    "municipal:" + rectArea.properties.areaId,
+    "prefecture:" + rectArea.properties.areaId,
+    "other-outline:" + rectArea.properties.areaId,
+  ]);
+  expect(update[1].newGeometry.coordinates).toEqual([
+    [
+      [139.9, 35],
+      [140.3, 35],
+    ],
+  ]);
+  expect(update[2].newGeometry.coordinates).toEqual([
+    [
+      [140.3, 35],
+      [140.3, 35.5],
+    ],
+  ]);
+  expect(update[3].newGeometry.coordinates).toEqual([
+    [
+      [140.3, 35.5],
+      [139.9, 35.5],
+      [139.9, 35],
+    ],
+  ]);
+  loader.dispose();
+  for (const bad of [[0], [-1, 1], [0.5, 1], [2, 1], [0, 0]]) {
+    const badUpdate = vi.fn().mockResolvedValue(undefined);
+    const badStatus = vi.fn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(detail(bad, []))));
+    const badLoader = createAreaLoader(
+      [rectArea],
+      { updateData: badUpdate },
+      "",
+      badStatus,
+      vi.fn(),
+    );
+    badLoader.refresh(rectArea.bbox);
+    await vi.waitFor(() => expect(badStatus).toHaveBeenLastCalledWith("error"));
+    expect(badUpdate).not.toHaveBeenCalled();
+    badLoader.dispose();
+  }
+});

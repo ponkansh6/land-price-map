@@ -9,6 +9,7 @@ import {
 import { extractJrStations, extractNonJrStations } from "../src/lib/land-price/jr-stations.ts";
 import { nonJrPassengerTotals, rankJrStations } from "../src/lib/land-price/jr-ranking.ts";
 import { selectStations } from "../src/lib/land-price/station-selection.ts";
+import { drawnStationIds } from "../src/lib/land-price/railways.ts";
 import { buildZones } from "../src/lib/land-price/jr-zones.ts";
 import { parseMunicipalities } from "../src/lib/land-price/municipalities.ts";
 import { JR_STATION_LIMIT } from "../src/lib/land-price/schema.ts";
@@ -39,6 +40,9 @@ async function main(): Promise<void> {
     nonJrTotals: nonJrPassengerTotals(s12Raw).totals,
     nonJrStations: extractNonJrStations(n02Raw),
     municipalities,
+    drawnStationIds: drawnStationIds(
+      (n02Raw as { features: Parameters<typeof drawnStationIds>[0] }).features,
+    ),
   });
   console.log(
     `[select] stations=${selection.stations.length} adoptedNonJr=${selection.audit.adoptedNonJr} wideTarget=${selection.wideIds.size}`,

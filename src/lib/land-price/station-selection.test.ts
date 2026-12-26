@@ -72,6 +72,7 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
   ];
   const args = {
     jrRanked,
+    thresholdRank: 2,
     jrStationIds: new Set(["000001", "000002", "000099"]),
     nonJrTotals: totals,
     nonJrStations,
@@ -153,6 +154,7 @@ test("追加0件ならJR駅を維持し、候補のN02欠落・駅名不一致�
   const jrRanked = [ranked("000001", "A", [140.1, 35.7], 10000, 1)];
   const base = {
     jrRanked,
+    thresholdRank: 1,
     jrStationIds: new Set(["000001"]),
     municipalities,
   };
@@ -195,6 +197,7 @@ test("県境ではBの所在地で決め、より近い別のJR駅があれば�
     if (second) jrRanked.push(ranked("000002", "C", [b + 0.003, 35.5], 7000, 2));
     return selectStations({
       jrRanked,
+      thresholdRank: 1,
       jrStationIds: new Set(jrRanked.map((s) => s.stationId)),
       nonJrTotals: [{ stationId: "000003", name: "B", passengers: 9000 }],
       nonJrStations: [station("000003", "B", [b, 35.5])],
@@ -214,6 +217,7 @@ test("東京23区外のJRだけ広域に追加し、非JR採用の基準は変�
   ];
   const result = selectStations({
     jrRanked,
+    thresholdRank: 2,
     jrStationIds: new Set(["A", "B"]),
     nonJrStations: [station("C", "C", [139.45, 35.6]), station("D", "D", [139.491, 35.49])],
     nonJrTotals: ["C", "D"].map((name) => ({ name, stationId: name, passengers: 150 })),
@@ -233,4 +237,162 @@ test("東京23区外のJRだけ広域に追加し、非JR採用の基準は変�
   });
   expect(result.audit.excludedTokyo).toBe(1);
   expect(result.wideIds).toEqual(new Set(["B", "D"]));
+});
+
+const bigChiba: Municipality[] = [
+  {
+    code: "12101",
+    name: "千葉",
+    geometry: { type: "Polygon", coordinates: [rect(129, 29, 145, 40)] },
+  },
+];
+const jr1000 = () =>
+  Array.from({ length: 1000 }, (_, i) =>
+    ranked(
+      String(i + 1).padStart(6, "0"),
+      `駅${i + 1}`,
+      [130 + i * 0.01, 30],
+      10000 - (i + 1),
+      i + 1,
+    ),
+  );
+test("JR1000駅: 非描画は800位9200人超、描画は1000位9000人超だけ採用", () => {
+  const jrRanked = jr1000();
+  const mk = (id: string, passengers: number, lon: number) => ({
+    total: { stationId: id, name: id, passengers },
+    station: station(id, id, [lon, 36]),
+  });
+  const cands = [
+    mk("900001", 9001, 130),
+    mk("900002", 9200, 131),
+    mk("900003", 9201, 132),
+    mk("900004", 9202, 133),
+    mk("900005", 9000, 134),
+    mk("900006", 9001, 135),
+    mk("900007", 9200, 136),
+  ];
+  const result = selectStations({
+    jrRanked,
+    jrStationIds: new Set(jrRanked.map((s) => s.stationId)),
+    nonJrTotals: cands.map((c) => c.total),
+    nonJrStations: cands.map((c) => c.station),
+    municipalities: bigChiba,
+    drawnStationIds: new Set(["900005", "900006", "900007"]),
+  });
+  expect(result.stations).toHaveLength(1004);
+  expect(result.audit).toMatchObject({
+    threshold: 9200,
+    thresholdStationId: "000800",
+    drawnThreshold: 9000,
+    drawnThresholdStationId: "001000",
+    excludedBelowOrEqual: 3,
+    adoptedNonJr: 4,
+  });
+  const adoptedIds = result.stations.map((s) => s.stationId);
+  expect(adoptedIds).toContain("900003");
+  expect(adoptedIds).toContain("900006");
+  expect(adoptedIds).not.toContain("900001");
+  expect(adoptedIds).not.toContain("900005");
+  // display ranks are consecutive and passenger-ordered
+  expect(result.stations.map((s) => s.rank)).toEqual(Array.from({ length: 1004 }, (_, i) => i + 1));
+});
+test("追加JR（801〜1000位）も近接除外に使い、東京の追加JRは使わない", () => {
+  const jrRanked = [
+    ranked("000001", "A", [141.5, 36.5], 10000, 1),
+    ranked("000002", "B", [141.6, 36.5], 9200, 2),
+    ranked("000003", "C", [140.1, 35.7], 9000, 3),
+  ];
+  const base = {
+    jrRanked,
+    thresholdRank: 2,
+    jrStationIds: new Set(["000001", "000002", "000003"]),
+    nonJrTotals: [{ stationId: "900001", name: "X", passengers: 9500 }],
+    nonJrStations: [station("900001", "X", [140.1, 35.7045])],
+  };
+  const near = selectStations({ ...base, municipalities });
+  expect(near.stations.map((s) => s.stationId)).not.toContain("900001");
+  expect(near.audit.nearJr[0]?.jrStationId).toBe("000003");
+  // C inside Tokyo: not a basis station, X (Chiba) is adopted
+  const tokyoC = [jrRanked[0], jrRanked[1], ranked("000003", "C", [139.85, 35.7], 9000, 3)];
+  const adopted = selectStations({
+    ...base,
+    jrRanked: tokyoC,
+    nonJrStations: [station("900001", "X", [139.95, 35.7045])],
+    municipalities,
+  });
+  expect(adopted.stations.map((s) => s.stationId)).toContain("900001");
+});
+test("神奈川の非JRは県外の基準JRから約3kmでも除外、他県の非JRは採用", () => {
+  const border: Municipality[] = [
+    {
+      code: "14001",
+      name: "神奈川",
+      geometry: { type: "Polygon", coordinates: [rect(139, 35, 140, 36)] },
+    },
+    {
+      code: "22001",
+      name: "静岡",
+      geometry: { type: "Polygon", coordinates: [rect(140, 35, 141, 36)] },
+    },
+  ];
+  const run = (jrLon: number, xLon: number) =>
+    selectStations({
+      jrRanked: [ranked("000001", "A", [jrLon, 35.5], 8000, 1)],
+      thresholdRank: 1,
+      jrStationIds: new Set(["000001"]),
+      nonJrTotals: [{ stationId: "900001", name: "X", passengers: 9000 }],
+      nonJrStations: [station("900001", "X", [xLon, 35.5])],
+      municipalities: border,
+    }).stations.map((s) => s.stationName);
+  // ~3km apart across the border (0.033 deg lon at lat 35.5)
+  expect(run(140.016, 139.983)).toEqual(["A"]); // X in Kanagawa: excluded
+  expect(run(139.983, 140.016)).toEqual(["X", "A"]); // X in Shizuoka: adopted
+});
+test("近接例外: 描画路線乗り入れ＋最寄り基準JRを厳密に上回る場合だけ採用", () => {
+  const jrRanked = [
+    ranked("000001", "J1", [140.1, 35.709], 12000, 1),
+    ranked("000002", "J2", [140.1, 35.7045], 7000, 2),
+    ranked("000003", "J3", [141.5, 36.5], 6000, 3),
+  ];
+  const run = (passengers: number, drawn: boolean, lon = 140.1, lat = 35.7) =>
+    selectStations({
+      jrRanked,
+      thresholdRank: 3,
+      jrStationIds: new Set(["000001", "000002", "000003"]),
+      nonJrTotals: [{ stationId: "900001", name: "X", passengers }],
+      nonJrStations: [station("900001", "X", [lon, lat])],
+      municipalities,
+      drawnStationIds: drawn ? new Set(["900001"]) : new Set<string>(),
+    });
+  const exception = run(7001, true);
+  expect(exception.stations.map((s) => s.stationId)).toContain("900001");
+  expect(exception.audit.excludedNearJr).toBe(0);
+  expect(exception.audit.nearJrExceptions).toEqual([
+    expect.objectContaining({
+      stationId: "900001",
+      jrStationId: "000002",
+      passengers: 7001,
+      jrPassengers: 7000,
+    }),
+  ]);
+  expect(run(7000, true).stations.map((s) => s.stationId)).not.toContain("900001");
+  expect(run(6999, true).stations.map((s) => s.stationId)).not.toContain("900001");
+  expect(run(7001, false).stations.map((s) => s.stationId)).not.toContain("900001");
+  expect(run(7001, false, 141, 36.5).stations.map((s) => s.stationId)).toContain("900001");
+  // below threshold / same ID / Tokyo never reach the exception
+  expect(run(6000, true).audit.excludedBelowOrEqual).toBe(1);
+});
+test("基準順位が範囲外・非整数なら失敗する", () => {
+  const jrRanked = [ranked("000001", "A", [140.1, 35.7], 10000, 1)];
+  const base = {
+    jrRanked,
+    jrStationIds: new Set(["000001"]),
+    nonJrTotals: [],
+    nonJrStations: [],
+    municipalities,
+  };
+  expect(() => selectStations(base)).toThrow();
+  expect(() => selectStations({ ...base, thresholdRank: 0 })).toThrow();
+  expect(() => selectStations({ ...base, thresholdRank: 1.5 })).toThrow();
+  expect(() => selectStations({ ...base, thresholdRank: 1, drawnThresholdRank: 2 })).toThrow();
 });

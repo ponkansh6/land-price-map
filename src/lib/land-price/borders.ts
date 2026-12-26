@@ -3,6 +3,7 @@ type Area = {
   geometry: Polygon | MultiPolygon;
   properties: { areaId: string; kind: string; code?: string };
   municipal?: number[];
+  prefectural?: number[];
 };
 function rings(g: Area["geometry"]) {
   return g.type === "Polygon" ? g.coordinates : g.coordinates.flat();
@@ -10,11 +11,15 @@ function rings(g: Area["geometry"]) {
 
 // Encode runs of shared edges by offset, so the browser uses the exact
 // vertices of the displayed polygon without downloading duplicate lines.
+// Same-prefecture shared edges are municipal, cross-prefecture shared
+// edges are prefectural; every other edge (coast, station-zone cut) is
+// left unmarked and drawn as the remaining outline.
 export function markBorders(areas: Area[]) {
   const owners = new Map<string, { area: Area; edge: number }>();
   for (const a of areas) {
     if (a.properties.kind !== "outside") continue;
     a.municipal = [];
+    a.prefectural = [];
     let edge = 0;
     for (const ring of rings(a.geometry)) {
       for (let i = 1; i < ring.length; i++, edge++) {
@@ -23,50 +28,56 @@ export function markBorders(areas: Area[]) {
         const key = x < y ? x + ";" + y : y + ";" + x;
         const prev = owners.get(key);
         if (!prev) owners.set(key, { area: a, edge });
-        else if (
-          prev.area !== a &&
-          prev.area.properties.code!.slice(0, 2) === a.properties.code!.slice(0, 2)
-        ) {
-          prev.area.municipal!.push(prev.edge);
-          a.municipal.push(edge);
+        else if (prev.area !== a) {
+          const field =
+            prev.area.properties.code!.slice(0, 2) === a.properties.code!.slice(0, 2)
+              ? "municipal"
+              : "prefectural";
+          prev.area[field]!.push(prev.edge);
+          a[field]!.push(edge);
         }
       }
     }
   }
   for (const a of areas) {
-    if (!a.municipal) continue;
-    const runs: number[] = [];
-    for (const i of a.municipal.sort((x, y) => x - y)) {
-      if (runs.at(-1) === i) runs[runs.length - 1]++;
-      else runs.push(i, i + 1);
+    for (const field of ["municipal", "prefectural"] as const) {
+      if (!a[field]) continue;
+      const runs: number[] = [];
+      for (const i of a[field].sort((x, y) => x - y)) {
+        if (runs.at(-1) === i) runs[runs.length - 1]++;
+        else runs.push(i, i + 1);
+      }
+      a[field] = runs;
     }
-    a.municipal = runs;
   }
 }
 
 export function borderFeatures(a: Area): Feature<MultiLineString>[] {
   if (a.properties.kind !== "outside") return [];
-  const runs = a.municipal ?? [];
-  const lines: number[][][][] = [[], []];
-  let edge = 0,
-    next = 0;
+  const kinds = ["municipal", "prefecture", "other-outline"] as const;
+  const lines: number[][][][] = [[], [], []];
+  // Legacy data without a prefectural array keeps unclassified edges in
+  // the remaining outline at the previous width.
+  const marked = [a.municipal ?? [], a.prefectural ?? []];
+  const cursors = [0, 0];
+  let edge = 0;
   for (const ring of rings(a.geometry)) {
     let last = -1;
     for (let i = 1; i < ring.length; i++, edge++) {
-      if (edge === runs[next]) next++;
-      const group = next % 2 === 1 ? 0 : 1;
+      let group = 2;
+      for (let g = 0; g < 2; g++) {
+        if (edge === marked[g][cursors[g]]) cursors[g]++;
+        if (cursors[g] % 2 === 1) group = g;
+      }
       if (group !== last) lines[group].push([ring[i - 1]]);
       lines[group].at(-1)!.push(ring[i]);
       last = group;
     }
   }
-  return lines.map((coordinates, i) => {
-    const kind = i ? "prefecture" : "municipal";
-    return {
-      type: "Feature",
-      id: kind + ":" + a.properties.areaId,
-      properties: { kind },
-      geometry: { type: "MultiLineString", coordinates },
-    };
-  });
+  return lines.map((coordinates, i) => ({
+    type: "Feature",
+    id: kinds[i] + ":" + a.properties.areaId,
+    properties: { kind: kinds[i] },
+    geometry: { type: "MultiLineString", coordinates },
+  }));
 }

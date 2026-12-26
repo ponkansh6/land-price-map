@@ -8,6 +8,7 @@ import {
   unzipFlat,
 } from "./source-files.ts";
 import { selectRailways } from "../src/lib/land-price/railways.ts";
+import { services } from "../src/lib/land-price/railway-services.ts";
 import { RAIL_VERSION } from "../src/lib/land-price/railway-format.ts";
 import { isAreasCollection } from "../src/lib/land-price/collections.ts";
 await downloadIfMissing(N02_URL, N02_ZIP);
@@ -27,7 +28,8 @@ if (!isAreasCollection(areas)) throw new Error("区域不正");
 const ids = areas.features
   .flatMap(({ properties: p }) => (p.kind === "station" ? [p.stationId] : []))
   .sort();
-const { lines, classes, audit } = selectRailways(ids, stations, sections);
+// Plan 12: drawn routes are the fixed services set, independent of adopted stations.
+const { lines, classes, audit } = selectRailways(ids, stations, sections, new Set(services.keys()));
 const data = {
   type: "FeatureCollection",
   version: RAIL_VERSION,

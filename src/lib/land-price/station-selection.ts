@@ -4,10 +4,15 @@ import type { Station } from "./jr-stations.ts";
 import { WALK_RADIUS_METERS, WIDE_RADIUS_METERS } from "./jr-zones.ts";
 import type { Municipality } from "./municipalities.ts";
 import { resolveStationLocations } from "./station-prefectures.ts";
+import { NON_JR_THRESHOLD_RANK } from "./schema.ts";
 
 export type SelectionAudit = {
+  /** Passengers of the JR threshold-rank station (non-drawn-route non-JR). */
   threshold: number;
   thresholdStationId: string;
+  /** Passengers of the last JR station (drawn-route non-JR). */
+  drawnThreshold: number;
+  drawnThresholdStationId: string;
   nonJrGroups: number;
   excludedBelowOrEqual: number;
   excludedSameIdAsJr: number;
@@ -15,6 +20,14 @@ export type SelectionAudit = {
   excludedNearJr: number;
   adoptedNonJr: number;
   nearJr: { stationId: string; jrStationId: string; distanceMeters: number }[];
+  /** Near-zone stations adopted by the drawn-route exception (plan 12). */
+  nearJrExceptions: {
+    stationId: string;
+    jrStationId: string;
+    distanceMeters: number;
+    passengers: number;
+    jrPassengers: number;
+  }[];
 };
 
 export type StationSelection = {
@@ -30,12 +43,15 @@ export function isNearBasisJr(distanceMeters: number, prefecture: string): boole
 }
 
 /**
- * Plan 07: keep every JR top-N station; add non-JR stations outside Tokyo
- * whose passengers exceed the JR Nth station, excluding stations sharing a
- * JR station-group ID and stations within 1,200m (4,800m in Kanagawa) of a non-Tokyo JR top-N
- * station (fixed before additions). Exclusion
- * reasons are counted without overlap in the order passengers, same ID,
- * Tokyo, proximity. Display ranks are reassigned over all adopted stations.
+ * Plan 12: keep every JR top-1,000 station; add non-JR stations outside
+ * Tokyo whose passengers exceed the JR 800th station, or the JR 1,000th
+ * station when a drawn railway route serves the station. Stations sharing
+ * a JR station-group ID are excluded, as are stations within 1,200m
+ * (4,800m in Kanagawa) of a non-Tokyo JR top-1,000 station (fixed before
+ * additions) — unless a drawn route serves the station and its passengers
+ * strictly exceed the nearest basis JR station. Exclusion reasons are
+ * counted without overlap in the order passengers, same ID, Tokyo,
+ * proximity. Display ranks are reassigned over all adopted stations.
  */
 export function selectStations(args: {
   jrRanked: RankedStation[];
@@ -43,15 +59,36 @@ export function selectStations(args: {
   nonJrTotals: PassengerTotal[];
   nonJrStations: Station[];
   municipalities: Municipality[];
+  /** Station-group IDs served by a drawn non-JR route (plan 12). */
+  drawnStationIds?: ReadonlySet<string>;
+  /** JR rank whose passengers non-drawn-route non-JR must exceed. */
+  thresholdRank?: number;
+  /** JR rank whose passengers drawn-route non-JR must exceed. */
+  drawnThresholdRank?: number;
 }): StationSelection {
   const { jrRanked, jrStationIds, nonJrTotals, nonJrStations, municipalities } = args;
-  if (jrRanked.length === 0) throw new Error("JR基準駅がありません");
-  const thresholdStation = jrRanked[jrRanked.length - 1];
-  const threshold = thresholdStation.passengersPerDay;
+  const drawnStationIds = args.drawnStationIds ?? new Set<string>();
+  const thresholdRank = args.thresholdRank ?? NON_JR_THRESHOLD_RANK;
+  const drawnThresholdRank = args.drawnThresholdRank ?? jrRanked.length;
+  for (const [label, rank] of [
+    ["thresholdRank", thresholdRank],
+    ["drawnThresholdRank", drawnThresholdRank],
+  ] as const) {
+    if (!Number.isInteger(rank) || rank < 1 || rank > jrRanked.length)
+      throw new Error(`JR基準順位が範囲外です: ${label}=${rank} (JR ${jrRanked.length}駅)`);
+  }
+  if (drawnThresholdRank < thresholdRank)
+    throw new Error(
+      `描画路線の基準順位が非描画より上です: ${drawnThresholdRank} < ${thresholdRank}`,
+    );
+  const thresholdStation = jrRanked[thresholdRank - 1];
+  const drawnThresholdStation = jrRanked[drawnThresholdRank - 1];
 
   const audit: SelectionAudit = {
-    threshold,
+    threshold: thresholdStation.passengersPerDay,
     thresholdStationId: thresholdStation.stationId,
+    drawnThreshold: drawnThresholdStation.passengersPerDay,
+    drawnThresholdStationId: drawnThresholdStation.stationId,
     nonJrGroups: nonJrTotals.length,
     excludedBelowOrEqual: 0,
     excludedSameIdAsJr: 0,
@@ -59,12 +96,14 @@ export function selectStations(args: {
     excludedNearJr: 0,
     adoptedNonJr: 0,
     nearJr: [],
+    nearJrExceptions: [],
   };
 
   const nonJrById = new Map(nonJrStations.map((s) => [s.stationId, s]));
   const candidates: { total: PassengerTotal; station: Station }[] = [];
   for (const total of nonJrTotals) {
-    if (total.passengers <= threshold) {
+    const limit = drawnStationIds.has(total.stationId) ? audit.drawnThreshold : audit.threshold;
+    if (total.passengers <= limit) {
       audit.excludedBelowOrEqual++;
       continue;
     }
@@ -116,16 +155,43 @@ export function selectStations(args: {
       audit.excludedTokyo++;
       continue;
     }
-    let nearest: { jrStationId: string; distanceMeters: number } | null = null;
+    let nearest: {
+      jrStationId: string;
+      distanceMeters: number;
+      jrPassengers: number;
+    } | null = null;
     for (const jr of basisNear(station.coordinates)) {
       const meters = distance(station.coordinates, jr.coordinates, { units: "meters" });
-      if (!nearest || meters < nearest.distanceMeters)
-        nearest = { jrStationId: jr.stationId, distanceMeters: meters };
+      if (
+        !nearest ||
+        meters < nearest.distanceMeters ||
+        (meters === nearest.distanceMeters && jr.stationId < nearest.jrStationId)
+      )
+        nearest = {
+          jrStationId: jr.stationId,
+          distanceMeters: meters,
+          jrPassengers: jr.passengersPerDay,
+        };
     }
     if (nearest && isNearBasisJr(nearest.distanceMeters, prefectures.get(station.stationId)!)) {
-      audit.excludedNearJr++;
-      audit.nearJr.push({ stationId: station.stationId, ...nearest });
-      continue;
+      const exception =
+        drawnStationIds.has(station.stationId) && total.passengers > nearest.jrPassengers;
+      if (!exception) {
+        audit.excludedNearJr++;
+        audit.nearJr.push({
+          stationId: station.stationId,
+          jrStationId: nearest.jrStationId,
+          distanceMeters: nearest.distanceMeters,
+        });
+        continue;
+      }
+      audit.nearJrExceptions.push({
+        stationId: station.stationId,
+        jrStationId: nearest.jrStationId,
+        distanceMeters: nearest.distanceMeters,
+        passengers: total.passengers,
+        jrPassengers: nearest.jrPassengers,
+      });
     }
     adopted.push({
       ...station,

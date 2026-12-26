@@ -11,10 +11,22 @@ export type OverviewArea = AreaFeature & {
     outline: LineString | MultiLineString | null;
   };
   municipal?: number[];
+  prefectural?: number[];
   fullResolution?: true;
 };
 
+function validRuns(runs: unknown): boolean {
+  return (
+    runs === undefined ||
+    (Array.isArray(runs) &&
+      runs.length % 2 === 0 &&
+      runs.every((n, i) => Number.isSafeInteger(n) && n >= 0 && (!i || n > runs[i - 1])))
+  );
+}
+
 export function hasBounds(area: AreaFeature): area is OverviewArea {
+  const marked = area as OverviewArea;
+  if (!validRuns(marked.municipal) || !validRuns(marked.prefectural)) return false;
   if ("fullResolution" in area && area.fullResolution !== true) return false;
   if ("coastalDisplay" in area) {
     const c = area.coastalDisplay;

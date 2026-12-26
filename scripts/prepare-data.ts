@@ -37,6 +37,8 @@ import { buildZones } from "../src/lib/land-price/jr-zones.ts";
 import { parseMunicipalities } from "../src/lib/land-price/municipalities.ts";
 import { JR_STATION_LIMIT } from "../src/lib/land-price/schema.ts";
 import { selectStations } from "../src/lib/land-price/station-selection.ts";
+import { drawnStationIds } from "../src/lib/land-price/railways.ts";
+import { reuseUnaffectedSupplements } from "../src/lib/land-price/supplement-reuse.ts";
 import { applySupplement, loadTradeInputs, runSupplement } from "./trade-data.ts";
 
 const ROOT = process.cwd();
@@ -128,7 +130,7 @@ async function main(): Promise<void> {
     `[rank] JR groups=${ranked.stats.jrGroups} excludedRows=${ranked.stats.excludedRows} top${JR_STATION_LIMIT}=${ranked.stations.length}`,
   );
 
-  // Plan 07: add qualifying non-JR stations; wide zones outside Tokyo’s 23 wards.
+  // Plan 12: JR top 1,000; non-JR thresholds split by drawn routes.
   const municipalities = parseMunicipalities(
     JSON.parse(await readFile(simplifiedPath, "utf8")) as unknown,
   );
@@ -140,14 +142,19 @@ async function main(): Promise<void> {
     nonJrTotals: nonJr.totals,
     nonJrStations: extractNonJrStations(n02Raw),
     municipalities,
+    drawnStationIds: drawnStationIds(
+      (n02Raw as { features: Parameters<typeof drawnStationIds>[0] }).features,
+    ),
   });
   const selectedStations = selection.stations;
   const wideIds = selection.wideIds;
   console.log(
-    `[select] threshold=${selection.audit.threshold} (${selection.audit.thresholdStationId}) ` +
+    `[select] threshold800=${selection.audit.threshold} (${selection.audit.thresholdStationId}) ` +
+      `threshold1000=${selection.audit.drawnThreshold} (${selection.audit.drawnThresholdStationId}) ` +
       `nonJrGroups=${selection.audit.nonJrGroups} belowOrEqual=${selection.audit.excludedBelowOrEqual} ` +
       `sameIdAsJr=${selection.audit.excludedSameIdAsJr} tokyo=${selection.audit.excludedTokyo} ` +
-      `nearJr=${selection.audit.excludedNearJr} adoptedNonJr=${selection.audit.adoptedNonJr} ` +
+      `nearJr=${selection.audit.excludedNearJr} nearExceptions=${selection.audit.nearJrExceptions.length} ` +
+      `adoptedNonJr=${selection.audit.adoptedNonJr} ` +
       `stations=${selectedStations.length} wideTarget=${wideIds.size}`,
   );
 
@@ -173,7 +180,30 @@ async function main(): Promise<void> {
 
   // Plan 05: supplement sparse station areas with land trades. Original
   // public stats and point assignments are not modified.
-  if (process.argv.includes("--reuse-station-supplements")) {
+  const reuseUnaffected = process.argv.includes("--reuse-unaffected-supplements");
+  if (reuseUnaffected && process.argv.includes("--reuse-station-supplements"))
+    throw Error("補完引継ぎオプションは同時指定できません");
+  if (reuseUnaffected) {
+    const oldAreas: unknown = JSON.parse(
+      await readFile(path.join(OUT_DIR, "areas.geojson"), "utf8"),
+    );
+    const oldPoints: unknown = JSON.parse(
+      await readFile(path.join(OUT_DIR, "points.geojson"), "utf8"),
+    );
+    if (!isAreasCollection(oldAreas) || !isPointsCollection(oldPoints, oldAreas.features))
+      throw Error("既存データが不正です");
+    const result = reuseUnaffectedSupplements({
+      oldAreas: oldAreas.features,
+      oldPoints: oldPoints.features,
+      newAreas: zones.areas,
+      newPoints: zones.points,
+    });
+    console.log(
+      `[trades] reusedUnaffected=${result.reusedStationIds.length} ` +
+        `skipped=${result.skippedStationIds.length} (${result.skippedStationIds.join(",")}) ` +
+        `added=${result.addedStationIds.length} deleted=${result.deletedStationIds.length}`,
+    );
+  } else if (process.argv.includes("--reuse-station-supplements")) {
     const oldAreas: unknown = JSON.parse(
       await readFile(path.join(OUT_DIR, "areas.geojson"), "utf8"),
     );

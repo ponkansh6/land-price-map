@@ -229,6 +229,7 @@ test("区外駅の広域は区内にも届き、区内駅の15分圏を優先す
   ];
   const selected = selectStations({
     jrRanked: [ranked("A", "市", [139.5, 35.5]), ranked("B", "区", [139.56, 35.5], 2)],
+    thresholdRank: 2,
     jrStationIds: new Set(["A", "B"]),
     nonJrStations: [],
     nonJrTotals: [],
@@ -248,4 +249,40 @@ test("区外駅の広域は区内にも届き、区内駅の15分圏を優先す
   expect(zones.areas.filter((a) => a.properties.kind === "wide").map((a) => a.properties)).toEqual([
     expect.objectContaining({ stationId: "A", count: 1, median: 100 }),
   ]);
+});
+
+test("新JR駅の追加で旧非JR駅が外れ、地点が再配分される（計画12 §5.1）", () => {
+  const municipalities = [muni("12101", "千葉", rect(138, 34, 142, 37))];
+  const points = [
+    point("p1", "12101", 100000, [140, 35.505]),
+    point("p2", "12101", 200000, [140, 35.55]),
+    point("p3", "12101", 300000, [139, 34.5]),
+  ];
+  const jrA = { ...ranked("000001", "A", [141, 36]), passengersPerDay: 10000 };
+  const nonJr = {
+    jrStationIds: new Set(["000001", "000002"]),
+    nonJrTotals: [{ stationId: "900001", name: "X", passengers: 11000 }],
+    nonJrStations: [
+      { stationId: "900001", stationName: "X", coordinates: [140, 35.5] as [number, number] },
+    ],
+    municipalities,
+  };
+  const before = selectStations({ jrRanked: [jrA], thresholdRank: 1, ...nonJr });
+  const zonesBefore = buildZones(before.stations, municipalities, points, before.wideIds);
+  expect(zonesBefore.assignments.get("p1")?.areaId).toBe("station:900001");
+  const jrN = { ...ranked("000002", "N", [140, 35.51], 2), passengersPerDay: 9000 };
+  const after = selectStations({ jrRanked: [jrA, jrN], thresholdRank: 1, ...nonJr });
+  expect(after.stations.map((s) => s.stationId)).not.toContain("900001");
+  const zonesAfter = buildZones(after.stations, municipalities, points, after.wideIds);
+  expect(zonesAfter.areas.some((a) => a.properties.areaId === "station:900001")).toBe(false);
+  expect(zonesAfter.areas.some((a) => a.properties.areaId === "wide:900001")).toBe(false);
+  expect(["p1", "p2", "p3"].map((id) => zonesAfter.assignments.get(id)?.areaId)).toEqual([
+    "station:000002",
+    "wide:000002",
+    "outside:12101",
+  ]);
+  const byId = new Map(zonesAfter.areas.map((f) => [f.properties.areaId, f.properties]));
+  expect(byId.get("station:000002")).toMatchObject({ count: 1, median: 100000 });
+  expect(byId.get("wide:000002")).toMatchObject({ count: 1, median: 200000 });
+  expect(byId.get("outside:12101")).toMatchObject({ count: 1, median: 300000 });
 });

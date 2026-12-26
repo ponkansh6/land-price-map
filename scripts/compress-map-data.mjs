@@ -125,7 +125,9 @@ const fine = overview.map((f) => ({
 markBorders(fine);
 for (const f of fine) {
   const detail = byId.get(f.properties.areaId);
-  if (detail && f.municipal) detail.municipal = f.municipal;
+  if (!detail) continue;
+  if (f.municipal) detail.municipal = f.municipal;
+  if (f.prefectural) detail.prefectural = f.prefectural;
 }
 const collection = (features) => ({
   type: "FeatureCollection",

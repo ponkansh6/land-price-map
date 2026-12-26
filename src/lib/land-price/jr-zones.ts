@@ -3,7 +3,7 @@ import type { Feature, MultiPolygon, Polygon } from "geojson";
 import polygonClipping from "polygon-clipping";
 import { median, type LandPoint } from "./data.ts";
 import type { RankedStation } from "./jr-ranking.ts";
-import { cutMunicipalities, type Municipality } from "./municipalities.ts";
+import { cutMunicipalities, snapMultiPolygon, type Municipality } from "./municipalities.ts";
 import { outsideAreaId, stationAreaId, wideAreaId, type Assignment, type Stats } from "./schema.ts";
 
 export const WALK_RADIUS_METERS = 1200;
@@ -241,30 +241,41 @@ function widePolygon(
   innerAreas: StationAreaFeature[],
 ): Polygon | MultiPolygon | null {
   const candidate = stationPolygon(station, wideStations, WIDE_RADIUS_METERS, 16);
-  // Display geometry only: rounding to ~1cm avoids polygon-clipping ring
-  // failures from near-identical vertices between candidate and cutters.
-  const roundRing = (ring: number[][]) =>
-    ring.map(([x, y]) => [Math.round(x * 1e7) / 1e7, Math.round(y * 1e7) / 1e7]);
-  const roundedCandidate = candidate.coordinates.map(roundRing);
-  const roundedCutter = (geometry: Polygon) => geometry.coordinates.map(roundRing);
   const bbox = bboxOf(candidate);
   const cutters = innerAreas.filter((f) => bboxIntersects(bbox, bboxOf(f.geometry)));
   if (cutters.length === 0) return candidate;
-  let result: MultiPolygon["coordinates"];
-  try {
-    result = [roundedCandidate] as MultiPolygon["coordinates"];
+  // Display geometry only: snap to a ~1cm grid (coarser on retry, as in
+  // cutMunicipalities) to avoid polygon-clipping sweep-line failures
+  // from near-identical vertices between candidate and cutters.
+  const cutAll = (factor: number): MultiPolygon["coordinates"] => {
+    let result = snapMultiPolygon([candidate.coordinates], factor);
     for (const f of cutters) {
       if (result.length === 0) break;
-      result = polygonClipping.difference(
-        result as never,
-        roundedCutter(f.geometry) as never,
-      ) as MultiPolygon["coordinates"];
+      result = snapMultiPolygon(
+        polygonClipping.difference(
+          result as never,
+          snapMultiPolygon([f.geometry.coordinates], factor) as never,
+        ) as MultiPolygon["coordinates"],
+        factor,
+      );
     }
-  } catch (error) {
-    throw new Error(
-      `広域駅圏の切り抜きに失敗しました: ${station.stationId} (${station.stationName}) ${error instanceof Error ? error.message : String(error)}`,
-    );
+    return result;
+  };
+  let result: MultiPolygon["coordinates"] = [];
+  let lastError: unknown;
+  for (const factor of [1e7, 1e6, 1e5]) {
+    try {
+      result = cutAll(factor);
+      lastError = undefined;
+      break;
+    } catch (error) {
+      lastError = error;
+    }
   }
+  if (lastError)
+    throw new Error(
+      `広域駅圏の切り抜きに失敗しました: ${station.stationId} (${station.stationName}) ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+    );
   if (!result || result.length === 0) return null;
   if (result.length === 1) return { type: "Polygon", coordinates: result[0] };
   return { type: "MultiPolygon", coordinates: result };

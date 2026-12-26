@@ -726,6 +726,42 @@ test("実データで新石切を選択でき、神奈川のセンター南は�
   await page.screenshot({ path: info.outputPath("station.png") });
 });
 
+test("実データで計画12の追加駅・例外駅が検索でき、除外駅は出ない", async ({ page }) => {
+  await page.unroute(overviewPath);
+  await page.unroute(detailPath);
+  await page.unroute("**/data/2026/points.geojson*");
+  await page.goto("/");
+  const search = page.getByLabel("駅名で絞り込み");
+  await expect(page.locator(".area-item").first()).toBeVisible();
+  for (const name of [
+    "東北福祉大前",
+    "興津",
+    "千林",
+    "安針塚",
+    "新松田",
+    "開成",
+    "栢山",
+    "日吉",
+    "近鉄四日市",
+    "友部",
+  ]) {
+    await search.fill(name);
+    await expect(stationButton(page, 0, name)).toBeVisible();
+  }
+  await search.fill("松田");
+  await expect(stationButton(page, 0, "松田")).toBeVisible();
+  await expect(stationButton(page, 0, "新松田")).toBeVisible();
+  await search.fill("印旛日本医大");
+  await expect(page.locator(".area-item")).toHaveCount(1);
+  for (const name of ["高畑", "あすなろう四日市", "南宮崎"]) {
+    await search.fill(name);
+    await expect(page.locator(".area-item")).toHaveCount(0);
+  }
+  await search.fill("東北福祉大前");
+  await stationButton(page, 0, "東北福祉大前").click();
+  await expect(page.getByRole("heading", { name: "東北福祉大前駅" })).toBeVisible();
+});
+
 test("海上の駅圏は選択できず、陸上だけ選べる", async ({ page }) => {
   const station = {
     ...areas.features[1],

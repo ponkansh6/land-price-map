@@ -81,12 +81,12 @@ describe("rankJrStations", () => {
     expect(stats.jrGroups).toBe(2);
   });
 
-  test("800位同数はID昇順で決まり、入力順を逆にしても同じ", () => {
+  test("1000位同数はID昇順で決まり、入力順を逆にしても同じ", () => {
     const features = [];
     const stations: Station[] = [];
-    for (let i = 1; i <= 801; i++) {
+    for (let i = 1; i <= 1001; i++) {
       const id = String(i).padStart(6, "0");
-      features.push(row({ S12_001: `駅${i}`, S12_001g: id, S12_061: 2000 - Math.min(i, 800) }));
+      features.push(row({ S12_001: `駅${i}`, S12_001g: id, S12_061: 2000 - Math.min(i, 1000) }));
       stations.push(station(id, `駅${i}`));
     }
     const forward = rankJrStations(collection(features), stations).stations;
@@ -94,14 +94,15 @@ describe("rankJrStations", () => {
       collection([...features].reverse()),
       [...stations].reverse(),
     ).stations;
-    expect(forward).toHaveLength(800);
-    expect(forward[799]?.stationId).toBe("000800");
+    expect(forward).toHaveLength(1000);
+    expect(forward[999]?.stationId).toBe("001000");
+    expect(forward.some((s) => s.stationId === "001001")).toBe(false);
     expect(reversed.map((s) => s.stationId)).toEqual(forward.map((s) => s.stationId));
   });
 
   test("候補が上限未満・N02結合漏れ・駅名不一致はIDを出して失敗する", () => {
     expect(() => rankJrStations(collection([row()]), [station("003700", "新宿")], 2)).toThrow(
-      /800|候補|不足/,
+      /候補|不足/,
     );
     expect(() =>
       rankJrStations(

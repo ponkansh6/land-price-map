@@ -118,13 +118,24 @@ export function buildMapStyle() {
         },
       },
       {
+        id: "other-outline",
+        type: "line",
+        source: "areas",
+        filter: ["==", ["get", "kind"], "other-outline"],
+        paint: {
+          "line-color": "#5b6b66",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.7, 12, 1.4],
+          "line-opacity": 0.9,
+        },
+      },
+      {
         id: "prefecture-outline",
         type: "line",
         source: "areas",
         filter: ["==", ["get", "kind"], "prefecture"],
         paint: {
           "line-color": "#5b6b66",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.7, 12, 1.4],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.24, 8, 0.82, 12, 1.65],
           "line-opacity": 0.9,
         },
       },

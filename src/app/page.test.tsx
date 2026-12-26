@@ -5,8 +5,12 @@ import Home from "./page";
 test("トップページをサーバー側で描画できる", () => {
   const html = renderToStaticMarkup(<Home />);
   expect(html).toContain("<h1>地価マップ</h1>");
-  expect(html).toContain("JR上位800駅と条件を満たす私鉄・地下鉄など");
-  expect(html).toContain("東京都外の非JR駅は、JR800位の乗降客数を超え");
+  expect(html).toContain("JR上位1,000駅と条件を満たす私鉄・地下鉄など");
+  expect(html).not.toContain("JR上位800駅と条件を満たす");
+  expect(html).toContain("地図に描かれている路線が乗り入れる駅はJR1,000位");
+  expect(html).toContain("その他はJR800位の乗降客数を超える駅が候補");
+  expect(html).toContain("JR上位1,000駅のうち東京都外の駅から1.2km以内");
+  expect(html).toContain("乗降客数が最寄りの対象JR駅（東京都外）より多い候補は残します");
   expect(html).not.toContain("指定7都府県");
   expect(html).not.toContain("地価データを地図で表示します。");
 });
@@ -22,7 +26,7 @@ test("出典と加工内容が読める", () => {
   expect(html).toContain("15分超〜60分");
   expect(html).toContain("駅代表点が東京23区外");
   expect(html).toContain("1.2km超〜4.8km");
-  expect(html).toContain("東京都外の対象JR駅から1.2km以内（神奈川県の非JR駅は4.8km以内）");
+  expect(html).toContain("神奈川県の候補は4.8km以内が除外対象");
   expect(html).toContain("公示1月1日");
   expect(html).toContain("基準地7月1日");
   expect(html).toContain("中央値");

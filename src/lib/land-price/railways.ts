@@ -62,15 +62,37 @@ function canonical(line: number[][]) {
   return [JSON.stringify(line), JSON.stringify([...line].reverse())].sort()[0];
 }
 export const longEnough = (meters: number) => meters >= 20000;
-export function selectRailways(ids: string[], stations: Row[], sections: Row[]) {
+
+/**
+ * Station-group IDs served by a drawn non-JR route (plan 12): N02_002 is
+ * 3/4/5 and the N02_001-004 route key is in the fixed services set.
+ * Station-name or route-name-only matches do not count.
+ */
+export function drawnStationIds(stations: Row[]): Set<string> {
+  const ids = new Set<string>();
+  for (const row of stations) {
+    if (!["3", "4", "5"].includes(row.properties.N02_002)) continue;
+    if (!services.has(route(row))) continue;
+    ids.add(String(row.properties.N02_005g).padStart(6, "0"));
+  }
+  return ids;
+}
+
+export function selectRailways(
+  ids: string[],
+  stations: Row[],
+  sections: Row[],
+  fixedRouteKeys?: ReadonlySet<string>,
+) {
   const missing = new Set(ids),
     selected = new Set(ids);
   const routes = new Map<string, Set<string>>();
+  if (fixedRouteKeys) for (const key of fixedRouteKeys) routes.set(key, new Set());
   for (const row of stations) {
     const id = String(row.properties.N02_005g).padStart(6, "0");
     if (selected.has(id)) {
       missing.delete(id);
-      routes.set(route(row), new Set());
+      if (!fixedRouteKeys) routes.set(route(row), new Set());
     }
   }
   if (missing.size) throw new Error("駅未照合 " + [...missing]);
@@ -111,6 +133,13 @@ export function selectRailways(ids: string[], stations: Row[], sections: Row[]) 
       if (!old || railClasses.indexOf(old) < railClasses.indexOf(railClass))
         output.set(id, railClass);
     }
+  }
+  if (fixedRouteKeys) {
+    const included = audit.filter((r) => r.reason === "included").map((r) => r.key);
+    const missingKeys = [...fixedRouteKeys].filter((k) => !included.includes(k));
+    const extraKeys = included.filter((k) => !fixedRouteKeys.has(k));
+    if (missingKeys.length || extraKeys.length)
+      throw new Error(`描画路線が固定集合と一致しません: 欠落${missingKeys} 余分${extraKeys}`);
   }
   if (!output.size) throw new Error("対象鉄道なし");
   const keys = [...output.keys()].sort();

@@ -1,4 +1,6 @@
-export const JR_STATION_LIMIT = 800;
+export const JR_STATION_LIMIT = 1000;
+/** Non-drawn-route non-JR stations must exceed this JR rank (plan 12). */
+export const NON_JR_THRESHOLD_RANK = 800;
 export const SCHEMA_VERSION = 9;
 
 export type Assignment =
