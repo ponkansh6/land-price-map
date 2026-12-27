@@ -54,16 +54,28 @@ function station(id: string, ring: number[][], priced = true): StationAreaFeatur
 const left = station("left", rect(138.99, 35, 0.01, 0.01));
 const south = station("south", rect(139, 34.99, 0.01, 0.01));
 const run = (...features: AreaFeature[]) => mergeZones(features, [], {});
-test("駅圏外は合計面積で判定し、穴を除外する。0件以外は統合しない", () => {
-  const large = outside(rect(139, 35, 0.008, 0.001), rect(139, 35.003, 0.008, 0.001));
-  expect(outsideAreaKm2(large.geometry)).toBeGreaterThan(0.1);
-  expect(run(large, left).remaining.size).toBe(0);
-  const withHole = outside(rect(139, 35, 0.004, 0.004));
+test("合計が0.2km²を超えても各部分が0.2km²以下ならそれぞれ統合する", () => {
+  const pieces = outside(rect(139, 35, 0.008, 0.002), rect(139, 35.003, 0.008, 0.002));
+  expect(outsideAreaKm2(pieces.geometry)).toBeGreaterThan(0.2);
+  expect(run(pieces, left).remaining.get("outside:13101")).toBeNull();
+});
+
+test("大きな本体は残し、隣接駅圏のある小さな飛び地だけを統合する", () => {
+  const main = rect(139, 35.003, 0.008, 0.003);
+  const { remaining, merged } = run(outside(main, small), left);
+  expect(remaining.get("outside:13101")?.coordinates).toEqual([[main]]);
+  const fill = merged.get("station:left")!.coastalDisplay.fill!;
+  expect(pointInGeometry([139.001, 35.0005], fill)).toBe(true);
+  expect(pointInGeometry([139.001, 35.004], fill)).toBe(false);
+});
+
+test("穴の面積を除外し、駅圏外に地点があれば統合しない", () => {
+  const withHole = outside(small);
   withHole.geometry = {
     type: "Polygon",
-    coordinates: [rect(139, 35, 0.004, 0.004), rect(139.0001, 35.0001, 0.003, 0.003).reverse()],
+    coordinates: [rect(139, 35, 0.005, 0.005), rect(139.0001, 35.0001, 0.004, 0.004).reverse()],
   };
-  expect(outsideAreaKm2(withHole.geometry)).toBeCloseTo(0.071, 3);
+  expect(outsideAreaKm2(withHole.geometry)).toBeCloseTo(0.091, 3);
   expect(run(withHole, left).remaining.get("outside:13101")).toBeNull();
   const priced = outside(small);
   Object.assign(priced.properties, {

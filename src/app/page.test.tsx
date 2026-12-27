@@ -25,7 +25,8 @@ test("出典と加工内容が読める", () => {
   expect(html).toContain("直線1.2km");
   expect(html).toContain("15分超〜60分");
   expect(html).toContain("駅代表点が東京23区外");
-  expect(html).toContain("駅圏外の合計面積が0.1km²以下");
+  expect(html).toContain("飛び地を含め、ひと続きの土地ごとに面積を判定");
+  expect(html).toContain("0.2km²以下の土地");
   expect(html).toContain("半径4.8km以内に他の対象駅が15駅未満");
   expect(html).toContain("1.2km超〜4.8km");
   expect(html).toContain("神奈川県の候補は4.8km以内が除外対象");

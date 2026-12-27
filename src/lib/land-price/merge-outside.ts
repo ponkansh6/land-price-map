@@ -83,17 +83,19 @@ function hide(zone: Boundary, cuts: Cut[]) {
   }
 }
 
-// Test the total area before splitting. A municipality's separate pieces
-// can touch unrelated stations, so each must have its own land border.
+// Check the point count for the entire municipality, then test area and
+// adjacency separately for each connected piece, including exclaves.
 export function mergeOutside(areas: AreaFeature[], candidates: Candidate[]) {
   const remaining = new Map<string, MultiPolygon | null>();
   const indexed = candidates.map((zone) => ({ zone, bbox: geometryBounds(zone.fill) }));
   const additions = new Map<Candidate, Position[][][]>();
   for (const { properties: p, geometry } of areas) {
-    if (p.kind !== "outside" || p.displayCount || outsideAreaKm2(geometry) > 0.1) continue;
+    if (p.kind !== "outside" || p.displayCount) continue;
     const parts = polygons(geometry);
     const kept = parts.filter((rings) => {
-      const [w, s, e, n] = geometryBounds({ type: "Polygon", coordinates: rings });
+      const part: Polygon = { type: "Polygon", coordinates: rings };
+      if (outsideAreaKm2(part) > 0.2) return true;
+      const [w, s, e, n] = geometryBounds(part);
       const cos = Math.cos(((s + n) * rad) / 2);
       let best;
       for (const { zone, bbox } of indexed) {
