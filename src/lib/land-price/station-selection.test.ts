@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { RankedStation } from "./jr-ranking";
 import type { Station } from "./jr-stations";
 import type { Municipality } from "./municipalities";
-import { isNearBasisJr, selectStations } from "./station-selection";
+import { isNearBasisJr, selectStations, selectWideStationIds } from "./station-selection";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): [number, number][] => [
   [x0, y0],
@@ -85,7 +85,7 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
     [3, "E", 6363],
     [4, "B", 6362],
   ]);
-  expect([...result.wideIds].sort()).toEqual(["000002", "000005", "000008"]);
+  expect([...result.wideIds].sort()).toEqual(["000001", "000002", "000005", "000008"]);
   expect(result.audit).toMatchObject({
     threshold: 6362,
     excludedBelowOrEqual: 2,
@@ -210,7 +210,7 @@ test("県境ではBの所在地で決め、より近い別のJR駅があれば�
   expect(run(140.01, 139.94)).toEqual(["B", "A"]);
 });
 
-test("東京23区外のJRだけ広域に追加し、非JR採用の基準は変えない", () => {
+test("東京23区内のJRにも広域を設定し、非JR採用の基準は変えない", () => {
   const jrRanked = [
     ranked("A", "A", [139.6, 35.6], 200, 1),
     ranked("B", "B", [139.499, 35.501], 100, 2),
@@ -236,7 +236,7 @@ test("東京23区外のJRだけ広域に追加し、非JR採用の基準は変�
     ],
   });
   expect(result.audit.excludedTokyo).toBe(1);
-  expect(result.wideIds).toEqual(new Set(["B", "D"]));
+  expect(result.wideIds).toEqual(new Set(["A", "B", "D"]));
 });
 
 const bigChiba: Municipality[] = [
@@ -395,4 +395,16 @@ test("基準順位が範囲外・非整数なら失敗する", () => {
   expect(() => selectStations({ ...base, thresholdRank: 0 })).toThrow();
   expect(() => selectStations({ ...base, thresholdRank: 1.5 })).toThrow();
   expect(() => selectStations({ ...base, thresholdRank: 1, drawnThresholdRank: 2 })).toThrow();
+});
+
+test("広域は自駅を除く半径4.8km以内の14駅まで。徒歩圏内・広域対象外の駅も数える", () => {
+  const group = Array.from({ length: 15 }, (_, i) =>
+    ranked(String(i), String(i), [139, 35 + i * 0.0001], 1000, i + 1),
+  );
+  const extra = (meters: number) => ranked("X", "X", [139, 35 + meters / 111195.08], 900, 16);
+  expect(selectWideStationIds(group).size).toBe(15);
+  expect(selectWideStationIds([...group, extra(4799)])).toEqual(new Set());
+  const stations = [...group, extra(4801)];
+  expect(selectWideStationIds(stations)).toEqual(new Set(["0", "X"]));
+  expect(selectWideStationIds(stations.reverse())).toEqual(new Set(["0", "X"]));
 });

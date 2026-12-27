@@ -790,7 +790,9 @@ test("海上の駅圏は選択できず、陸上だけ選べる", async ({ page 
   await expect(heading).toBeHidden();
 });
 
-test("実データで栄町と金山の統合先を表示し、地点から元の駅へ戻れる", async ({ page }) => {
+test("実データで栄町と流山おおたかの森の統合先を表示し、地点から元の駅へ戻れる", async ({
+  page,
+}) => {
   await page.unroute(overviewPath);
   await page.unroute(detailPath);
   await page.unroute("**/data/2026/points.geojson*");
@@ -806,12 +808,12 @@ test("実データで栄町と金山の統合先を表示し、地点から元�
   await detail.locator(".point-item").click();
   await detail.getByRole("button", { name: "区域の詳細に戻る" }).click();
   await expect(detail.getByRole("heading", { name: "栄町駅", exact: true })).toBeVisible();
-  await search.fill("金山");
+  await search.fill("流山おおたかの森");
   await page
     .locator(".area-list")
-    .getByRole("button", { name: "金山駅 15分超〜60分", exact: true })
+    .getByRole("button", { name: "流山おおたかの森駅 15分超〜60分", exact: true })
     .filter({ hasText: "統合" })
     .click();
-  await expect(detail).toContainText("桜山駅の広域駅圏に統合");
+  await expect(detail).toContainText("初石駅の広域駅圏に統合");
   await expect(detail.locator(".point-item").first()).toBeVisible();
 });

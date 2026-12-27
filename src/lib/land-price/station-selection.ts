@@ -38,6 +38,27 @@ export type StationSelection = {
   audit: SelectionAudit;
 };
 
+const WIDE_EXCLUSION_COUNT = 15;
+
+// Count all selected neighbours, including those without their own wide zone.
+export function selectWideStationIds(stations: readonly RankedStation[]): Set<string> {
+  const counts = stations.map(() => 0);
+  for (let i = 0; i < stations.length; i++) {
+    for (let j = i + 1; j < stations.length; j++) {
+      if (
+        distance(stations[i].coordinates, stations[j].coordinates, { units: "meters" }) <=
+        WIDE_RADIUS_METERS
+      ) {
+        counts[i]++;
+        counts[j]++;
+      }
+    }
+  }
+  return new Set(
+    stations.filter((_, i) => counts[i] < WIDE_EXCLUSION_COUNT).map((s) => s.stationId),
+  );
+}
+
 export function isNearBasisJr(distanceMeters: number, prefecture: string): boolean {
   return distanceMeters <= (prefecture === "14" ? WIDE_RADIUS_METERS : WALK_RADIUS_METERS);
 }
@@ -124,12 +145,11 @@ export function selectStations(args: {
   }
 
   // Prefectures for JR basis stations and candidates in one pass.
-  const locations = resolveStationLocations(
+  const prefectures = resolveStationLocations(
     [...jrRanked, ...candidates.map((c) => c.station)],
     municipalities,
   );
 
-  const prefectures = new Map([...locations].map(([id, location]) => [id, location.prefecture]));
   // Basis set: non-Tokyo JR top-N stations, fixed before additions.
   const basis = jrRanked.filter((s) => prefectures.get(s.stationId) !== "13");
   const grid = new Map<string, RankedStation[]>();
@@ -228,9 +248,7 @@ export function selectStations(args: {
   return {
     stations,
     prefectures: adoptedPrefectures,
-    wideIds: new Set(
-      stations.filter((s) => !locations.get(s.stationId)!.inTokyo23).map((s) => s.stationId),
-    ),
+    wideIds: selectWideStationIds(stations),
     audit,
   };
 }

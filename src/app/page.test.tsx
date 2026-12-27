@@ -24,7 +24,7 @@ test("出典と加工内容が読める", () => {
   expect(html).toContain("2024年度");
   expect(html).toContain("直線1.2km");
   expect(html).toContain("15分超〜60分");
-  expect(html).toContain("駅代表点が東京23区外");
+  expect(html).toContain("半径4.8km以内に他の対象駅が15駅未満");
   expect(html).toContain("1.2km超〜4.8km");
   expect(html).toContain("神奈川県の候補は4.8km以内が除外対象");
   expect(html).toContain("公示1月1日");
