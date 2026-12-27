@@ -7,10 +7,14 @@ export function buildAreaIndex(areas: OverviewArea[]) {
     wide = new Map<string, OverviewArea>();
   const station: OverviewArea[] = [],
     outside: OverviewArea[] = [];
+  const groups = new Map<string, OverviewArea[]>();
   const labels = new Map<OverviewArea, string>();
   for (const area of areas) {
     const p = area.properties;
     byId.set(p.areaId, area);
+    const id = area.mergedInto ?? p.areaId;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id)!.push(area);
     if (p.kind === "wide") {
       wide.set(p.stationId, area);
       continue;
@@ -34,6 +38,9 @@ export function buildAreaIndex(areas: OverviewArea[]) {
   );
   return {
     byId,
+    group(area: OverviewArea) {
+      return groups.get(area.mergedInto ?? area.properties.areaId)!;
+    },
     inner,
     wide,
     search(kind: "station" | "outside", query: string) {

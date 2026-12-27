@@ -1,11 +1,13 @@
 import type { Feature, Polygon, MultiPolygon, LineString, MultiLineString } from "geojson";
-import type { AreaFeature } from "./jr-zones.ts";
+import type { AreaFeature, StationAreaProperties, WideAreaProperties } from "./jr-zones.ts";
 import { geometryBounds, type Bounds, isRecord, validGeometry, validPosition } from "./geometry.ts";
 import { SCHEMA_VERSION } from "./schema.ts";
 
 export { geometryBounds, type Bounds };
 export type OverviewArea = AreaFeature & {
   bbox: Bounds;
+  mergedInto?: string;
+  priceSource?: StationAreaProperties | WideAreaProperties;
   coastalDisplay?: {
     fill: Polygon | MultiPolygon | null;
     outline: LineString | MultiLineString | null;
@@ -119,7 +121,8 @@ export function readDetails(value: unknown, expected: OverviewArea[]) {
 }
 
 export function displayFeatures(area: OverviewArea, geometry = area.geometry): Feature[] {
-  const { kind, areaId, displayCount, displayMedian } = area.properties;
+  const { kind, areaId } = area.properties;
+  const { displayCount, displayMedian } = area.priceSource ?? area.properties;
   const properties = { kind, areaId, displayCount, displayMedian };
   const c = area.coastalDisplay;
   if (!c) return [{ type: "Feature", id: areaId, properties, geometry }];
@@ -139,4 +142,24 @@ export function displayFeatures(area: OverviewArea, geometry = area.geometry): F
       geometry: c.outline,
     });
   return features;
+}
+
+// Resolve references after validation. Keep the original statistics for
+// checking the point file, and never follow a chain of empty zones.
+export function resolveMergedAreas(areas: OverviewArea[]) {
+  const byId = new Map(areas.map((a) => [a.properties.areaId, a.properties]));
+  return areas.map((a) => {
+    if (a.mergedInto === undefined) return a;
+    const target = byId.get(a.mergedInto);
+    if (
+      !target ||
+      target.kind === "outside" ||
+      target.kind !== a.properties.kind ||
+      !target.displayCount ||
+      a.properties.displayCount ||
+      !a.fullResolution
+    )
+      throw new Error("駅圏の統合先が不正です");
+    return { ...a, priceSource: target };
+  });
 }

@@ -1,7 +1,7 @@
 import type { OverviewArea } from "@/lib/land-price/area-details";
 import type { LoadState } from "./use-map-data";
 import { bandForPrice, formatPrice, NO_DATA_COLOR } from "@/lib/land-price/bands";
-import type { AreaFeature } from "@/lib/land-price/jr-zones";
+
 export type ListKind = "station" | "outside";
 export const PAGE_SIZE = 40;
 export function AreaList({
@@ -148,8 +148,9 @@ export function AreaList({
               a.properties.kind === "station"
                 ? wideByStation.get(a.properties.stationId)
                 : undefined;
-            const bandButton = (area: AreaFeature) => {
+            const bandButton = (area: OverviewArea) => {
               const p = area.properties;
+              const stats = area.priceSource ?? p;
               const active = selectedAreaId === p.areaId;
               const distance = p.kind === "wide" ? "15分超〜60分" : "15分以内";
               const name = p.kind === "outside" ? p.name : `${p.stationName}駅 ${distance}`;
@@ -173,13 +174,16 @@ export function AreaList({
                         aria-hidden="true"
                         className="price-dot"
                         style={{
-                          backgroundColor: bandForPrice(p.displayMedian)?.color ?? NO_DATA_COLOR,
+                          backgroundColor:
+                            bandForPrice(stats.displayMedian)?.color ?? NO_DATA_COLOR,
                         }}
                       />
-                      {formatPrice(p.displayMedian)}
+                      {formatPrice(stats.displayMedian)}
                     </span>
                     <span className="area-item-count">
-                      {p.tradeCount > 0 ? `参考・${p.displayCount}件` : `${p.displayCount}件`}
+                      {area.priceSource && "統合・"}
+                      {stats.tradeCount > 0 && "参考・"}
+                      {stats.displayCount}件
                     </span>
                   </span>
                 </button>

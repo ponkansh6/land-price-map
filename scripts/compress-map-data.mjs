@@ -5,6 +5,7 @@ import { brotliCompress, constants } from "node:zlib";
 import mapshaper from "mapshaper";
 import { detailKey, geometryBounds, hasBounds } from "../src/lib/land-price/area-details.ts";
 import { pointInGeometry, validGeometry } from "../src/lib/land-price/geometry.ts";
+import { mergeZones } from "../src/lib/land-price/merge-zones.ts";
 import { isAreasCollection } from "../src/lib/land-price/collections.ts";
 
 const compress = promisify(brotliCompress);
@@ -28,11 +29,11 @@ const { zones, hash } = JSON.parse(await readFile("data/coastal-zones.json", "ut
 if (hash !== createHash("sha256").update(input).digest("hex") || !Object.keys(zones).length)
   throw Error("pnpm data:prepare-coastal-zones を実行してください");
 const points = await readFile(`${dir}/points.geojson`);
-const pointsByArea = Object.groupBy(
-  JSON.parse(points).features,
-  (point) => point.properties.areaId,
-);
+const features = JSON.parse(points).features;
+const pointsByArea = Object.groupBy(features, (point) => point.properties.areaId);
 if (!isAreasCollection(areas)) throw new Error("区域データの形式が不正です");
+
+const merged = mergeZones(areas.features, features, zones);
 
 // Simplify shared edges together. Keep original properties and order
 // so that search, point validation and fitBounds do not depend on map detail.
@@ -79,14 +80,16 @@ const chunks = new Map();
 const overview = areas.features.map(({ properties, geometry }, index) => {
   const { areaId } = properties;
   const originalBounds = geometryBounds(geometry);
-  if (zones[areaId])
+  const display = merged.get(areaId);
+  if (display || zones[areaId])
     return {
       type: "Feature",
       properties,
       bbox: originalBounds,
       geometry,
       fullResolution: true,
-      coastalDisplay: zones[areaId],
+      coastalDisplay: display?.coastalDisplay ?? zones[areaId],
+      mergedInto: display?.mergedInto,
     };
   const originalArea = planarArea(geometry);
   const detail = details[index];

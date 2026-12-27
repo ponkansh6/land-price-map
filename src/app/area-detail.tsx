@@ -49,6 +49,7 @@ export function AreaDetail({
   selectPoint: (id: string) => void;
   loadPoints: () => void;
 }) {
+  const stats = selectedArea.priceSource ?? selectedArea.properties;
   return (
     <section hidden={detailHidden} ref={detailRef} className="detail-card" aria-label="区域の詳細">
       <div className="detail-card-head">
@@ -146,63 +147,70 @@ export function AreaDetail({
           </button>
         </div>
       )}
+      {selectedArea.priceSource && (
+        <p className="detail-note">
+          この区域は単独のデータがないため、{selectedArea.priceSource.stationName}駅の
+          {stats.kind === "wide" ? "広域駅圏" : "徒歩15分圏"}
+          に統合しています。価格・件数・地点は統合先のものです。
+        </p>
+      )}
       <dl className="detail-stats">
         <div className="detail-stat">
           <dt>
-            {selectedArea.properties.tradeCount > 0
+            {stats.tradeCount > 0
               ? "参考中央値"
-              : selectedArea.properties.kind === "outside"
+              : stats.kind === "outside"
                 ? "駅圏外の住宅地中央値"
-                : selectedArea.properties.kind === "wide"
+                : stats.kind === "wide"
                   ? "広域駅圏の住宅地中央値"
                   : "住宅地中央値"}
           </dt>
           <dd>
-            {selectedArea.properties.displayMedian === null
-              ? selectedArea.properties.kind === "outside"
+            {stats.displayMedian === null
+              ? stats.kind === "outside"
                 ? "駅圏外の住宅地データなし"
-                : selectedArea.properties.kind === "wide"
+                : stats.kind === "wide"
                   ? "広域駅圏の住宅地データなし"
                   : "住宅地データなし"
-              : formatPrice(selectedArea.properties.displayMedian)}
+              : formatPrice(stats.displayMedian)}
           </dd>
         </div>
         <div className="detail-stat">
-          <dt>{selectedArea.properties.tradeCount > 0 ? "内訳" : "地点数"}</dt>
+          <dt>{stats.tradeCount > 0 ? "内訳" : "地点数"}</dt>
           <dd>
-            {selectedArea.properties.tradeCount > 0
-              ? selectedArea.properties.count === 0
-                ? `公示・基準地なし・取引${selectedArea.properties.tradeCount}件`
-                : `公示${selectedArea.properties.l01Count}地点・基準地${selectedArea.properties.l02Count}地点・取引${selectedArea.properties.tradeCount}件`
-              : pointCountLabel(selectedArea.properties)}
+            {stats.tradeCount > 0
+              ? stats.count === 0
+                ? `公示・基準地なし・取引${stats.tradeCount}件`
+                : `公示${stats.l01Count}地点・基準地${stats.l02Count}地点・取引${stats.tradeCount}件`
+              : pointCountLabel(stats)}
           </dd>
         </div>
       </dl>
-      {selectedArea.properties.tradeCount > 0 && (
+      {stats.tradeCount > 0 && (
         <>
           <p className="detail-note">
-            {selectedArea.properties.count === 0
+            {stats.count === 0
               ? "公示・基準地のみ: なし"
-              : `公示・基準地のみ: ${formatPrice(selectedArea.properties.median!)}`}
+              : `公示・基準地のみ: ${formatPrice(stats.median!)}`}
           </p>
           <p className="detail-note">
-            公的地点が少ないため、{tradePeriodLabel(selectedArea.properties)}
+            公的地点が少ないため、{tradePeriodLabel(stats)}
             の住宅地の土地取引（宅地・土地）を含めた参考値です。
-            {tradeAdjustmentLabel(selectedArea.properties)}
+            {tradeAdjustmentLabel(stats)}
             。取引の位置は町名の代表点による近似で、取引は点表示されません。
           </p>
         </>
       )}
-      {selectedArea.properties.tradeCount === 0 &&
-        selectedArea.properties.count > 0 &&
-        selectedArea.properties.count <= 2 && <p className="detail-note">少数地点の参考値です。</p>}
-      {selectedArea.properties.displayCount === 0 && (
+      {stats.tradeCount === 0 && stats.count > 0 && stats.count <= 2 && (
+        <p className="detail-note">少数地点の参考値です。</p>
+      )}
+      {stats.displayCount === 0 && (
         <p className="detail-note">
-          {selectedArea.properties.kind === "outside"
+          {stats.kind === "outside"
             ? "この市区町村の駅圏外には、2026年の住宅地データはありません。"
-            : selectedArea.properties.kind === "wide"
-              ? "この駅の広域駅圏（徒歩15分超〜60分相当）には、2026年の住宅地データはありません。"
-              : "この駅の徒歩15分相当圏内に、2026年の住宅地データはありません。"}
+            : stats.kind === "wide"
+              ? "この広域駅圏に割り当てられた住宅地データはありません。"
+              : "この徒歩15分圏に割り当てられた住宅地データはありません。"}
         </p>
       )}
 

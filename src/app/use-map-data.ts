@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { hasBounds, type OverviewArea } from "@/lib/land-price/area-details";
+import { hasBounds, resolveMergedAreas, type OverviewArea } from "@/lib/land-price/area-details";
 import { buildAreaIndex, buildPointIndex } from "@/lib/land-price/map-index";
 import {
   isAreasCollection,
@@ -9,7 +9,7 @@ import {
 import { SCHEMA_VERSION } from "@/lib/land-price/schema";
 export type LoadState = "idle" | "loading" | "ready" | "error";
 export const DATA_SUFFIX = `${process.env.NODE_ENV === "production" ? ".br" : ""}?v=${SCHEMA_VERSION}`;
-export const DATA_URL = `/data/2026/area-overview.geojson${DATA_SUFFIX}&coast=1`;
+export const DATA_URL = `/data/2026/area-overview.geojson${DATA_SUFFIX}&coast=1&merge=1`;
 const POINTS_URL = `/data/2026/points.geojson${DATA_SUFFIX}`;
 export function useMapData(zoom: number, selectedAreaId?: string) {
   const areasRef = useRef<OverviewArea[]>([]);
@@ -48,7 +48,7 @@ export function useMapData(zoom: number, selectedAreaId?: string) {
       const features = json.features;
       if (!features.every(hasBounds)) throw new Error("区域の範囲が不正です");
       if (!signal?.aborted) {
-        setAreas(features);
+        setAreas(resolveMergedAreas(features));
         setAreasState("ready");
       }
       return features;
@@ -98,7 +98,7 @@ export function useMapData(zoom: number, selectedAreaId?: string) {
   // Load on selection even at national zoom. Wait for areas to validate both files together.
   useEffect(() => {
     if (areasState !== "ready" || pointsState !== "idle") return;
-    if (zoom < 9 && !selectedArea?.properties.count) return;
+    if (zoom < 9 && !(selectedArea?.priceSource ?? selectedArea?.properties)?.count) return;
     const timer = window.setTimeout(() => void loadPoints(), 0);
     return () => window.clearTimeout(timer);
   }, [areasState, pointsState, zoom, selectedArea, loadPoints]);

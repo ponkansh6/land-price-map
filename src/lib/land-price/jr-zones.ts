@@ -100,7 +100,7 @@ function summarize(points: LandPoint[]): Stats {
 
 type Ring = [number, number][];
 
-function project(lon: number, lat: number, lon0: number, lat0: number): [number, number] {
+export function project(lon: number, lat: number, lon0: number, lat0: number): [number, number] {
   return [(lon - lon0) * 111320 * Math.cos((lat0 * Math.PI) / 180), (lat - lat0) * 110574];
 }
 function unproject(x: number, y: number, lon0: number, lat0: number): [number, number] {

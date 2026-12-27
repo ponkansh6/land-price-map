@@ -100,7 +100,9 @@ export function LandPriceMap() {
   const selectedPoint = selection?.pointId
     ? (pointIndex.byId.get(selection.pointId) ?? null)
     : null;
-  const selectedPoints = selectedAreaId ? (pointIndex.byArea.get(selectedAreaId) ?? []) : [];
+  const selectedPoints = selectedAreaId
+    ? (pointIndex.byArea.get(selectedArea?.mergedInto ?? selectedAreaId) ?? [])
+    : [];
   const filteredAreas = useMemo(
     () => areaIndex.search(listKind, query),
     [areaIndex, listKind, query],
@@ -147,10 +149,20 @@ export function LandPriceMap() {
       return;
     }
     const a = indexRef.current.areaIndex.byId.get(sel.areaId);
-    const geometry = loaderRef.current?.geometries.get(sel.areaId) ?? a?.geometry;
+
     src.setData(
-      a && geometry
-        ? { type: "FeatureCollection", features: displayFeatures(a, geometry) }
+      a
+        ? {
+            type: "FeatureCollection",
+            features: indexRef.current.areaIndex
+              .group(a)
+              .flatMap((member) =>
+                displayFeatures(
+                  member,
+                  loaderRef.current?.geometries.get(member.properties.areaId),
+                ),
+              ),
+          }
         : EMPTY_POINTS,
     );
   }, [mapReady, indexRef]);
@@ -221,7 +233,7 @@ export function LandPriceMap() {
         loaderRef.current = createAreaLoader(
           areas,
           source,
-          DATA_SUFFIX + "&coast=1",
+          DATA_SUFFIX + "&coast=1&merge=1",
           setDetailState,
           updateSelectionSource,
         );
@@ -334,24 +346,33 @@ export function LandPriceMap() {
     const map = mapRef.current;
     if (!map || !mapReady || !selection?.fitBounds || !selectedArea) return;
     map.resize();
-    map.fitBounds(selectedArea.bbox, {
-      padding: { top: 70, left: 48, right: 48, bottom: 40 },
-      maxZoom: 12.5,
-      duration: reducedMotionRef.current ? 0 : 800,
-    });
-  }, [mapReady, selectedArea, selection]);
+    const boxes = areaIndex.group(selectedArea).map((a) => a.bbox);
+    map.fitBounds(
+      [
+        Math.min(...boxes.map((b) => b[0])),
+        Math.min(...boxes.map((b) => b[1])),
+        Math.max(...boxes.map((b) => b[2])),
+        Math.max(...boxes.map((b) => b[3])),
+      ],
+      {
+        padding: { top: 70, left: 48, right: 48, bottom: 40 },
+        maxZoom: 12.5,
+        duration: reducedMotionRef.current ? 0 : 800,
+      },
+    );
+  }, [mapReady, selectedArea, selection, areaIndex]);
 
   const selectPoint = useCallback(
     (pointId: string) => {
       const p = indexRef.current.pointIndex.byId.get(pointId);
       if (!p) return;
-      setSelection({ areaId: p.properties.areaId, pointId });
+      setSelection({ areaId: selectedAreaId ?? p.properties.areaId, pointId });
       flyTo(
         p.geometry.coordinates as [number, number],
         Math.max(mapRef.current?.getZoom() ?? 11, 12),
       );
     },
-    [flyTo, indexRef],
+    [flyTo, indexRef, selectedAreaId],
   );
 
   useEffect(() => {
