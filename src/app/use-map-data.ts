@@ -8,7 +8,7 @@ import {
 } from "@/lib/land-price/collections";
 import { SCHEMA_VERSION } from "@/lib/land-price/schema";
 export type LoadState = "idle" | "loading" | "ready" | "error";
-export const DATA_SUFFIX = `${process.env.NODE_ENV === "production" ? ".br" : ""}?v=${SCHEMA_VERSION}&wide=15`;
+export const DATA_SUFFIX = `${process.env.NODE_ENV === "production" ? ".br" : ""}?v=${SCHEMA_VERSION}&wide=15-no-wards&outside=1`;
 export const DATA_URL = `/data/2026/area-overview.geojson${DATA_SUFFIX}&coast=1&merge=1`;
 const POINTS_URL = `/data/2026/points.geojson${DATA_SUFFIX}`;
 export function useMapData(zoom: number, selectedAreaId?: string) {

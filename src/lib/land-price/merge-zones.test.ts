@@ -34,7 +34,7 @@ function fixture() {
 
 test("同じ距離帯の共有境界が長い方に統合し、元の統計・駅名・地点所属は保持する", () => {
   const { areas, points } = fixture();
-  const merged = mergeZones(areas.reverse(), points, {});
+  const { merged } = mergeZones(areas.reverse(), points, {});
   for (const kind of ["station", "wide"]) {
     expect(merged.get(kind + ":0")?.mergedInto).toBe(kind + ":1");
     expect(merged.get(kind + ":1")?.mergedInto).toBeUndefined();
@@ -66,14 +66,16 @@ test("同じ距離帯の共有境界が長い方に統合し、元の統計・�
 
 test("元の距離帯に地点がない、陸上で接しない、または取引補完済みの駅は統合しない", () => {
   const { areas, points } = fixture();
-  expect(mergeZones(areas, [], {}).size).toBe(0);
-  expect(mergeZones(areas, points.slice(0, 1), {}).has("wide:0")).toBe(false);
+  expect(mergeZones(areas, [], {}).merged.size).toBe(0);
+  expect(mergeZones(areas, points.slice(0, 1), {}).merged.has("wide:0")).toBe(false);
   expect(
-    mergeZones(areas, points, { "station:0": { fill: null, outline: null } }).has("station:0"),
+    mergeZones(areas, points, { "station:0": { fill: null, outline: null } }).merged.has(
+      "station:0",
+    ),
   ).toBe(false);
   const source = areas.find((a) => a.properties.areaId === "station:0")!;
   Object.assign(source.properties, { displayCount: 3, tradeCount: 3, displayMedian: 30000 });
-  expect(mergeZones(areas, points, {}).get("station:0")?.mergedInto).toBeUndefined();
+  expect(mergeZones(areas, points, {}).merged.get("station:0")?.mergedInto).toBeUndefined();
 });
 
 test("海岸で分断された境界は重なった部分だけを消し、点接触は統合しない", () => {
@@ -90,9 +92,9 @@ test("海岸で分断された境界は重なった部分だけを消し、点�
     },
   });
   const coast = { "station:0": clip(35, 35.005), "station:1": clip(35.005, 35.008) };
-  expect(mergeZones(pair, points, coast).size).toBe(0);
+  expect(mergeZones(pair, points, coast).merged.size).toBe(0);
   coast["station:1"] = clip(35.004, 35.002);
-  const merged = mergeZones(pair, points, coast);
+  const { merged } = mergeZones(pair, points, coast);
   expect(merged.get("station:0")?.coastalDisplay.outline?.coordinates).toEqual([
     [
       [139.005, 35],
@@ -117,7 +119,7 @@ test("価格のある駅まで空の駅圏を経由して連鎖統合しない",
     median: null,
     l01Count: 0,
   });
-  const merged = mergeZones(areas, points, {});
+  const { merged } = mergeZones(areas, points, {});
   expect(merged.get(middle.properties.areaId)?.mergedInto).toBe("station:1");
   expect(merged.has(left.properties.areaId)).toBe(false);
 });

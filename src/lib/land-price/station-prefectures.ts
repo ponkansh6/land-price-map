@@ -2,6 +2,10 @@ import { geometryBounds } from "./geometry.ts";
 import { pointInGeometry } from "./geometry.ts";
 import type { Municipality } from "./municipalities.ts";
 
+export function isTokyoWard(code: string): boolean {
+  return code >= "13101" && code <= "13123";
+}
+
 /**
  * Stations whose representative point falls outside every simplified N03
  * polygon (boundary simplification), resolved from the official location.
@@ -17,7 +21,7 @@ export const STATION_LOCATION_EXCEPTIONS: Readonly<Record<string, string>> = {
 type StationLike = { stationId: string; stationName: string; coordinates: [number, number] };
 
 /**
- * Prefecture of each station representative point, from the
+ * Prefecture and Tokyo ward status of each station representative point, from the
  * simplified N03 municipalities. Throws listing every station that matches
  * no prefecture or several, so generation stops instead of guessing.
  */
@@ -25,9 +29,9 @@ export function resolveStationLocations(
   stations: StationLike[],
   municipalities: Municipality[],
   exceptions: Readonly<Record<string, string>> = STATION_LOCATION_EXCEPTIONS,
-): Map<string, string> {
+): Map<string, { prefecture: string; inTokyo23: boolean }> {
   const withBbox = municipalities.map((m) => ({ ...m, bbox: geometryBounds(m.geometry) }));
-  const result = new Map<string, string>();
+  const result = new Map<string, { prefecture: string; inTokyo23: boolean }>();
   const unresolved: string[] = [];
   for (const station of stations) {
     const [lon, lat] = station.coordinates;
@@ -39,15 +43,23 @@ export function resolveStationLocations(
     }
     if (!codes.size && exceptions[station.stationId]) codes.add(exceptions[station.stationId]);
     const [code] = codes;
-    if (code && [...codes].every((c) => /^\d{5}$/.test(c) && c.slice(0, 2) === code.slice(0, 2))) {
-      result.set(station.stationId, code.slice(0, 2));
+    if (
+      code &&
+      [...codes].every(
+        (c) =>
+          /^\d{5}$/.test(c) &&
+          c.slice(0, 2) === code.slice(0, 2) &&
+          isTokyoWard(c) === isTokyoWard(code),
+      )
+    ) {
+      result.set(station.stationId, { prefecture: code.slice(0, 2), inTokyo23: isTokyoWard(code) });
     } else {
       unresolved.push(
         `${station.stationId} (${station.stationName}) [${lon}, ${lat}] codes=${[...codes].join(",") || "none"}`,
       );
     }
   }
-  for (const [id, pref] of result) {
+  for (const [id, { prefecture: pref }] of result) {
     if (!/^(0[1-9]|[1-3][0-9]|4[0-7])$/.test(pref))
       throw new Error(`駅の都道府県コードが不正です: ${id} ${pref}`);
   }

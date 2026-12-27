@@ -817,3 +817,17 @@ test("実データで栄町と流山おおたかの森の統合先を表示し�
   await expect(detail).toContainText("初石駅の広域駅圏に統合");
   await expect(detail.locator(".point-item").first()).toBeVisible();
 });
+
+test("駅圏外一覧には全域統合済みの名古屋市北区を出さず、面積が大きい中村区を残す", async ({
+  page,
+}) => {
+  await page.unroute(overviewPath);
+  await page.unroute(detailPath);
+  await page.unroute("**/data/2026/points.geojson*");
+  await page.goto("/");
+  await expect(page.locator(".area-item").first()).toBeVisible();
+  await page.getByRole("button", { name: "市区町村（駅圏外）", exact: true }).click();
+  await page.getByLabel("市区町村名で絞り込み").fill("名古屋市");
+  await expect(muniButton(page, "愛知県名古屋市中村区")).toBeVisible();
+  await expect(muniButton(page, "愛知県名古屋市北区")).toHaveCount(0);
+});

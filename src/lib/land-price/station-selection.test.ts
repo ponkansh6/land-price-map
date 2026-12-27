@@ -85,7 +85,7 @@ test("計画07 §5.1の最小例: 同数・東京・同一ID・近接を除外�
     [3, "E", 6363],
     [4, "B", 6362],
   ]);
-  expect([...result.wideIds].sort()).toEqual(["000001", "000002", "000005", "000008"]);
+  expect([...result.wideIds].sort()).toEqual(["000002", "000005", "000008"]);
   expect(result.audit).toMatchObject({
     threshold: 6362,
     excludedBelowOrEqual: 2,
@@ -210,7 +210,7 @@ test("県境ではBの所在地で決め、より近い別のJR駅があれば�
   expect(run(140.01, 139.94)).toEqual(["B", "A"]);
 });
 
-test("東京23区内のJRにも広域を設定し、非JR採用の基準は変えない", () => {
+test("東京23区内のJRは広域から除き、非JR採用の基準は変えない", () => {
   const jrRanked = [
     ranked("A", "A", [139.6, 35.6], 200, 1),
     ranked("B", "B", [139.499, 35.501], 100, 2),
@@ -236,7 +236,7 @@ test("東京23区内のJRにも広域を設定し、非JR採用の基準は変�
     ],
   });
   expect(result.audit.excludedTokyo).toBe(1);
-  expect(result.wideIds).toEqual(new Set(["A", "B", "D"]));
+  expect(result.wideIds).toEqual(new Set(["B", "D"]));
 });
 
 const bigChiba: Municipality[] = [

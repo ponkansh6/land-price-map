@@ -33,7 +33,7 @@ const features = JSON.parse(points).features;
 const pointsByArea = Object.groupBy(features, (point) => point.properties.areaId);
 if (!isAreasCollection(areas)) throw new Error("区域データの形式が不正です");
 
-const merged = mergeZones(areas.features, features, zones);
+const { merged, remaining } = mergeZones(areas.features, features, zones);
 
 // Simplify shared edges together. Keep original properties and order
 // so that search, point validation and fitBounds do not depend on map detail.
@@ -77,47 +77,64 @@ function planarArea(geometry) {
 const simplified = await simplify(500, 0.0001);
 const details = await simplify(10, 0.00001);
 const chunks = new Map();
-const overview = areas.features.map(({ properties, geometry }, index) => {
-  const { areaId } = properties;
-  const originalBounds = geometryBounds(geometry);
-  const display = merged.get(areaId);
-  if (display || zones[areaId])
-    return {
-      type: "Feature",
-      properties,
-      bbox: originalBounds,
-      geometry,
-      fullResolution: true,
-      coastalDisplay: display?.coastalDisplay ?? zones[areaId],
-      mergedInto: display?.mergedInto,
-    };
-  const originalArea = planarArea(geometry);
-  const detail = details[index];
-  // Keep the source when rounding removes a distant island or a thin polygon.
-  if (
-    detail &&
-    Math.abs(planarArea(detail) - originalArea) <= originalArea * 0.02 &&
-    geometryBounds(detail).every((v, i) => Math.abs(v - originalBounds[i]) <= 0.00015) &&
-    (pointsByArea[areaId] ?? []).every(
-      ({ geometry: { coordinates } }) =>
-        pointInGeometry(coordinates, geometry) === pointInGeometry(coordinates, detail),
+const overview = areas.features
+  .map(({ properties, geometry }, index) => {
+    // Use the exact remaining fragments. Simplified outlines still include absorbed land.
+    if (remaining.has(properties.areaId)) {
+      const rest = remaining.get(properties.areaId);
+      return rest
+        ? {
+            type: "Feature",
+            properties,
+            geometry: rest,
+            bbox: geometryBounds(rest),
+            fullResolution: true,
+          }
+        : null;
+    }
+    const { areaId } = properties;
+    const originalBounds = geometryBounds(geometry);
+    const display = merged.get(areaId);
+    if (display || zones[areaId])
+      return {
+        type: "Feature",
+        properties,
+        bbox: display?.coastalDisplay.fill
+          ? geometryBounds(display.coastalDisplay.fill)
+          : originalBounds,
+        geometry,
+        fullResolution: true,
+        coastalDisplay: display?.coastalDisplay ?? zones[areaId],
+        mergedInto: display?.mergedInto,
+      };
+    const originalArea = planarArea(geometry);
+    const detail = details[index];
+    // Keep the source when rounding removes a distant island or a thin polygon.
+    if (
+      detail &&
+      Math.abs(planarArea(detail) - originalArea) <= originalArea * 0.02 &&
+      geometryBounds(detail).every((v, i) => Math.abs(v - originalBounds[i]) <= 0.00015) &&
+      (pointsByArea[areaId] ?? []).every(
+        ({ geometry: { coordinates } }) =>
+          pointInGeometry(coordinates, geometry) === pointInGeometry(coordinates, detail),
+      )
     )
-  )
-    geometry = detail;
-  const bbox = geometryBounds(geometry);
-  const coarse = simplified[index];
-  if (
-    !coarse ||
-    Math.abs(planarArea(coarse) - originalArea) > originalArea * 0.25 ||
-    JSON.stringify(coarse) === JSON.stringify(geometry)
-  ) {
-    return { type: "Feature", properties, bbox, geometry, fullResolution: true };
-  }
-  const key = detailKey(bbox);
-  if (!chunks.has(key)) chunks.set(key, []);
-  chunks.get(key).push({ type: "Feature", id: areaId, properties: null, geometry });
-  return { type: "Feature", properties, bbox, geometry: coarse };
-});
+      geometry = detail;
+    const bbox = geometryBounds(geometry);
+    const coarse = simplified[index];
+    if (
+      !coarse ||
+      Math.abs(planarArea(coarse) - originalArea) > originalArea * 0.25 ||
+      JSON.stringify(coarse) === JSON.stringify(geometry)
+    ) {
+      return { type: "Feature", properties, bbox, geometry, fullResolution: true };
+    }
+    const key = detailKey(bbox);
+    if (!chunks.has(key)) chunks.set(key, []);
+    chunks.get(key).push({ type: "Feature", id: areaId, properties: null, geometry });
+    return { type: "Feature", properties, bbox, geometry: coarse };
+  })
+  .filter(Boolean);
 import { markBorders } from "../src/lib/land-price/borders.ts";
 markBorders(overview);
 const byId = new Map([...chunks.values()].flat().map((f) => [f.id, f]));

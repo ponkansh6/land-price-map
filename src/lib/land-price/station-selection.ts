@@ -145,11 +145,12 @@ export function selectStations(args: {
   }
 
   // Prefectures for JR basis stations and candidates in one pass.
-  const prefectures = resolveStationLocations(
+  const locations = resolveStationLocations(
     [...jrRanked, ...candidates.map((c) => c.station)],
     municipalities,
   );
 
+  const prefectures = new Map([...locations].map(([id, location]) => [id, location.prefecture]));
   // Basis set: non-Tokyo JR top-N stations, fixed before additions.
   const basis = jrRanked.filter((s) => prefectures.get(s.stationId) !== "13");
   const grid = new Map<string, RankedStation[]>();
@@ -245,10 +246,13 @@ export function selectStations(args: {
   const adoptedPrefectures = new Map(
     stations.map((s) => [s.stationId, prefectures.get(s.stationId)!]),
   );
+  // Ward stations still count toward the density of neighbouring stations.
+  const wideIds = selectWideStationIds(stations);
+  for (const id of wideIds) if (locations.get(id)!.inTokyo23) wideIds.delete(id);
   return {
     stations,
     prefectures: adoptedPrefectures,
-    wideIds: selectWideStationIds(stations),
+    wideIds,
     audit,
   };
 }

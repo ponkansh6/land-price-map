@@ -1,3 +1,4 @@
+import { mergeOutside, type Boundary } from "./merge-outside.ts";
 import distance from "@turf/distance";
 import type { Position } from "geojson";
 import type { OverviewArea } from "./area-details.ts";
@@ -14,11 +15,11 @@ import {
 
 type Station = StationAreaProperties | WideAreaProperties;
 type Display = NonNullable<OverviewArea["coastalDisplay"]>;
-type Zone = {
+type Zone = Boundary & {
+  id: string;
+  priced: boolean;
   p: Station;
   fill: Display["fill"];
-  lines: Position[][];
-  hidden: Map<Position, [number, number][]>;
 };
 type Edge = { start: number; end: number; vertex: Position; reverse: boolean };
 
@@ -100,7 +101,14 @@ export function mergeZones(
       : g.type === "Polygon"
         ? g.coordinates
         : g.coordinates.flat();
-    zones.push({ p, lines, fill: clip ? clip.fill : g, hidden: new Map() });
+    zones.push({
+      id: p.areaId,
+      priced: !!p.displayCount,
+      p,
+      lines,
+      fill: clip ? clip.fill : g,
+      hidden: new Map(),
+    });
   }
   const targets = new Map<string, string>();
   for (const a of zones) {
@@ -139,11 +147,16 @@ export function mergeZones(
     }
     if (!best) continue;
     targets.set(p.areaId, best.id);
+    a.priced = true;
     for (const [zone, vertex, interval] of best.hidden) {
       if (!zone.hidden.has(vertex)) zone.hidden.set(vertex, []);
       zone.hidden.get(vertex)!.push(interval);
     }
   }
+  const remaining = mergeOutside(
+    areas,
+    zones.filter((z): z is Zone & { fill: NonNullable<Zone["fill"]> } => !!z.fill),
+  );
   const merged = new Map<string, { mergedInto?: string; coastalDisplay: Display }>();
   for (const { p, fill, lines, hidden } of zones) {
     if (!hidden.size) continue;
@@ -183,5 +196,5 @@ export function mergeZones(
       },
     });
   }
-  return merged;
+  return { merged, remaining };
 }
