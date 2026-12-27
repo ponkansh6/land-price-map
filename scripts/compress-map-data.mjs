@@ -15,7 +15,7 @@ async function publish(name, data) {
   if (dev) return writeFile(path, data);
   const encoded = await compress(data, {
     params: {
-      [constants.BROTLI_PARAM_QUALITY]: 9,
+      [constants.BROTLI_PARAM_QUALITY]: name.startsWith("area-detail-") ? 9 : 10,
       [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
     },
   });

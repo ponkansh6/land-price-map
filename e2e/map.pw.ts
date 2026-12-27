@@ -611,6 +611,8 @@ test("本番の圧縮データで一覧を表示し、地点は選択まで取�
   await page.unroute(detailPath);
   await page.unroute("**/data/2026/points.geojson*");
   const requests: string[] = [];
+  const headers = new Map<string, Record<string, string>>();
+  page.on("response", (r) => headers.set(new URL(r.url()).pathname, r.headers()));
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/data/")) requests.push(path);
@@ -626,7 +628,12 @@ test("本番の圧縮データで一覧を表示し、地点は選択まで取�
   await expect(page.getByText("区域の境界を読み込んでいます…")).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: "境界" })).toHaveCount(0);
   expect(requests.filter((p) => p.includes("railway"))).toHaveLength(1);
-  expect(requests).toContain("/data/2026/points.geojson.br");
+  expect(requests.filter((p) => p.includes("/points."))).toHaveLength(1);
+  for (const file of ["points", "area-overview", "railway-overview"]) {
+    const path = "/data/2026/" + file + ".geojson.br";
+    await expect.poll(() => headers.get(path)?.["content-encoding"]).toBe("br");
+    expect(headers.get(path)?.["content-type"]).toContain("application/geo+json");
+  }
   expect(requests).not.toContain("/data/2026/areas.geojson.br");
   expect(requests).not.toContain("/data/2026/area-detail-135-34.geojson.br");
   expect(requests.filter((p) => p.includes("area-detail-139-35"))).toHaveLength(1);

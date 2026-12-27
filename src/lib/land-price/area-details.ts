@@ -1,9 +1,9 @@
 import type { Feature, Polygon, MultiPolygon, LineString, MultiLineString } from "geojson";
 import type { AreaFeature } from "./jr-zones.ts";
-import { isRecord, validGeometry, validPosition } from "./geometry.ts";
+import { geometryBounds, type Bounds, isRecord, validGeometry, validPosition } from "./geometry.ts";
 import { SCHEMA_VERSION } from "./schema.ts";
 
-export type Bounds = [number, number, number, number];
+export { geometryBounds, type Bounds };
 export type OverviewArea = AreaFeature & {
   bbox: Bounds;
   coastalDisplay?: {
@@ -15,7 +15,7 @@ export type OverviewArea = AreaFeature & {
   fullResolution?: true;
 };
 
-function validRuns(runs: unknown): boolean {
+function validRuns(runs: unknown): runs is number[] | undefined {
   return (
     runs === undefined ||
     (Array.isArray(runs) &&
@@ -65,22 +65,6 @@ export function hasBounds(area: AreaFeature): area is OverviewArea {
   );
 }
 
-export function geometryBounds(geometry: AreaFeature["geometry"]): Bounds {
-  const bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
-  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
-  for (const polygon of polygons) {
-    for (const ring of polygon) {
-      for (const [x, y] of ring) {
-        bounds[0] = Math.min(bounds[0], x);
-        bounds[1] = Math.min(bounds[1], y);
-        bounds[2] = Math.max(bounds[2], x);
-        bounds[3] = Math.max(bounds[3], y);
-      }
-    }
-  }
-  return bounds;
-}
-
 // Store each whole polygon once. Use its detailed extent for viewport tests,
 // including islands and areas which straddle a grid line.
 export function detailKey([west, south, east, north]: Bounds): string {
@@ -119,11 +103,18 @@ export function readDetails(value: unknown, expected: OverviewArea[]) {
       feature.type !== "Feature" ||
       feature.id !== properties.areaId ||
       !validGeometry(feature.geometry) ||
+      !validRuns(feature.municipal) ||
+      !validRuns(feature.prefectural) ||
       (properties.kind === "station" && feature.geometry.type !== "Polygon") ||
       geometryBounds(feature.geometry).some((v, i) => v !== bbox[i])
     )
       throw new Error("区域境界データの形式が不正です");
-    return { id: properties.areaId, newGeometry: feature.geometry };
+    return {
+      id: properties.areaId,
+      newGeometry: feature.geometry,
+      municipal: feature.municipal,
+      prefectural: feature.prefectural,
+    };
   });
 }
 

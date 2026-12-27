@@ -1,3 +1,4 @@
+import { geometryBounds } from "./geometry.ts";
 import { isRecord, validGeometry } from "./geometry.ts";
 import type { MultiPolygon, Polygon } from "geojson";
 import polygonClipping from "polygon-clipping";
@@ -39,22 +40,6 @@ export function parseMunicipalities(input: unknown): Municipality[] {
 }
 
 type BBox = [number, number, number, number];
-function bboxOf(geometry: Polygon | MultiPolygon): BBox {
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
-  for (const poly of polys)
-    for (const ring of poly)
-      for (const [x, y] of ring) {
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-  return [minX, minY, maxX, maxY];
-}
 function intersects(a: BBox, b: BBox): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 }
@@ -95,11 +80,11 @@ export function cutMunicipalities(
   cutters: { areaId: string; geometry: Polygon | MultiPolygon }[],
   canOmit: ReadonlySet<string> = new Set(),
 ): { kept: Municipality[]; omitted: string[] } {
-  const shapes = cutters.map((c) => ({ ...c, bbox: bboxOf(c.geometry) }));
+  const shapes = cutters.map((c) => ({ ...c, bbox: geometryBounds(c.geometry) }));
   const kept: Municipality[] = [];
   const omitted: string[] = [];
   for (const muni of municipalities) {
-    const bbox = bboxOf(muni.geometry);
+    const bbox = geometryBounds(muni.geometry);
     const candidates = shapes.filter((c) => intersects(bbox, c.bbox));
     if (candidates.length === 0) {
       kept.push(muni);

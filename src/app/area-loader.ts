@@ -10,6 +10,19 @@ import {
 
 export type DetailState = "idle" | "loading" | "error";
 
+function detailUpdates(data: unknown, expected: OverviewArea[]) {
+  const update = readDetails(data, expected);
+  const borders = update.flatMap(({ newGeometry, municipal, prefectural }, i) => {
+    if (municipal === undefined && prefectural === undefined) return [];
+    return borderFeatures({
+      properties: expected[i].properties,
+      geometry: newGeometry,
+      municipal,
+      prefectural,
+    }).map((f) => ({ id: String(f.id), newGeometry: f.geometry }));
+  });
+  return { update: update.map(({ id, newGeometry }) => ({ id, newGeometry })), borders };
+}
 export function createAreaLoader(
   areas: OverviewArea[],
   source: Pick<GeoJSONSource, "updateData">,
@@ -38,26 +51,7 @@ export function createAreaLoader(
       if (!response.ok) throw new Error("区域境界を取得できませんでした");
       const data = await response.json();
       const expected = groups.get(key)!;
-      const update = readDetails(data, expected);
-      const borders = update.flatMap(({ newGeometry }, i) => {
-        const { municipal, prefectural } = data.features[i];
-        if (municipal === undefined && prefectural === undefined) return [];
-        for (const runs of [municipal, prefectural]) {
-          if (runs === undefined) continue;
-          if (
-            !Array.isArray(runs) ||
-            runs.length % 2 ||
-            !runs.every((n, j) => Number.isSafeInteger(n) && n >= 0 && (!j || n > runs[j - 1]))
-          )
-            throw Error("境界が不正です");
-        }
-        return borderFeatures({
-          properties: expected[i].properties,
-          geometry: newGeometry,
-          municipal,
-          prefectural,
-        }).map((f) => ({ id: String(f.id), newGeometry: f.geometry }));
-      });
+      const { update, borders } = detailUpdates(data, expected);
       if (signal.aborted) return;
       await source.updateData({ update: [...update, ...borders] });
       if (disposed) return;

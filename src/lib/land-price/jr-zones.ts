@@ -1,3 +1,4 @@
+import { geometryBounds } from "./geometry.ts";
 import distance from "@turf/distance";
 import type { Feature, MultiPolygon, Polygon } from "geojson";
 import polygonClipping from "polygon-clipping";
@@ -210,22 +211,6 @@ function stationPolygon(
 }
 
 type BBox = [number, number, number, number];
-function bboxOf(geometry: Polygon | MultiPolygon): BBox {
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
-  for (const poly of polys)
-    for (const ring of poly)
-      for (const [x, y] of ring) {
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-  return [minX, minY, maxX, maxY];
-}
 function bboxIntersects(a: BBox, b: BBox): boolean {
   return a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
 }
@@ -238,11 +223,11 @@ function bboxIntersects(a: BBox, b: BBox): boolean {
 function widePolygon(
   station: RankedStation,
   wideStations: RankedStation[],
-  innerAreas: StationAreaFeature[],
+  innerAreas: { geometry: Polygon; bbox: BBox }[],
 ): Polygon | MultiPolygon | null {
   const candidate = stationPolygon(station, wideStations, WIDE_RADIUS_METERS, 16);
-  const bbox = bboxOf(candidate);
-  const cutters = innerAreas.filter((f) => bboxIntersects(bbox, bboxOf(f.geometry)));
+  const bbox = geometryBounds(candidate);
+  const cutters = innerAreas.filter((f) => bboxIntersects(bbox, f.bbox));
   if (cutters.length === 0) return candidate;
   // Display geometry only: snap to a ~1cm grid (coarser on retry, as in
   // cutMunicipalities) to avoid polygon-clipping sweep-line failures
@@ -412,10 +397,14 @@ export function buildZones(
       ...summarize(grouped.get(stationAreaId(station.stationId)) ?? []),
     },
   }));
+  const cutters = stationAreas.map(({ geometry }) => ({
+    geometry,
+    bbox: geometryBounds(geometry),
+  }));
   const wideAreas: WideAreaFeature[] = [];
   const omittedWide: string[] = [];
   for (const station of wideStations) {
-    const geometry = widePolygon(station, wideStations, stationAreas);
+    const geometry = widePolygon(station, wideStations, cutters);
     const stats = summarize(grouped.get(wideAreaId(station.stationId)) ?? []);
     if (!geometry) {
       if (stats.count > 0)

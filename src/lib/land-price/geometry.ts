@@ -59,3 +59,20 @@ export function pointInGeometry(
       pointInRing(point, poly[0]) && !poly.slice(1).some((hole) => pointInRing(point, hole)),
   );
 }
+
+export type Bounds = [number, number, number, number];
+export function geometryBounds(geometry: Polygon | MultiPolygon): Bounds {
+  const bounds: Bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  for (const polygon of polygons) {
+    for (const ring of polygon) {
+      for (const [x, y] of ring) {
+        bounds[0] = Math.min(bounds[0], x);
+        bounds[1] = Math.min(bounds[1], y);
+        bounds[2] = Math.max(bounds[2], x);
+        bounds[3] = Math.max(bounds[3], y);
+      }
+    }
+  }
+  return bounds;
+}

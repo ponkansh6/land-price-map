@@ -1,3 +1,4 @@
+import { geometryBounds } from "./geometry.ts";
 import { pointInGeometry } from "./geometry.ts";
 import type { Municipality } from "./municipalities.ts";
 
@@ -19,23 +20,6 @@ export const STATION_LOCATION_EXCEPTIONS: Readonly<Record<string, string>> = {
 
 type StationLike = { stationId: string; stationName: string; coordinates: [number, number] };
 
-function bboxOf(geometry: Municipality["geometry"]): [number, number, number, number] {
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-  const polys = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
-  for (const poly of polys)
-    for (const ring of poly)
-      for (const [x, y] of ring) {
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-  return [minX, minY, maxX, maxY];
-}
-
 /**
  * Prefecture and Tokyo ward status of each station representative point, from the
  * simplified N03 municipalities. Throws listing every station that matches
@@ -46,7 +30,7 @@ export function resolveStationLocations(
   municipalities: Municipality[],
   exceptions: Readonly<Record<string, string>> = STATION_LOCATION_EXCEPTIONS,
 ): Map<string, { prefecture: string; inTokyo23: boolean }> {
-  const withBbox = municipalities.map((m) => ({ ...m, bbox: bboxOf(m.geometry) }));
+  const withBbox = municipalities.map((m) => ({ ...m, bbox: geometryBounds(m.geometry) }));
   const result = new Map<string, { prefecture: string; inTokyo23: boolean }>();
   const unresolved: string[] = [];
   for (const station of stations) {

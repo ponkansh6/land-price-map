@@ -191,3 +191,26 @@ test("詳細読込で市区町村境・県境・残りの輪郭を新しい座�
     badLoader.dispose();
   }
 });
+
+test("詳細の取得は選択地域から最大4並列で、空きができると次へ進む", async () => {
+  const areas = Array.from({ length: 5 }, (_, i) => area(String(i), 135 + i));
+  const first = Promise.withResolvers<Response>();
+  const fetchMock = vi
+    .fn()
+    .mockReturnValue(new Promise(() => {}))
+    .mockReturnValueOnce(first.promise);
+  vi.stubGlobal("fetch", fetchMock);
+  const loader = createAreaLoader(
+    areas,
+    { updateData: vi.fn().mockResolvedValue(undefined) },
+    "",
+    vi.fn(),
+    vi.fn(),
+  );
+  loader.refresh([135, 34, 141, 36], areas[4].properties.areaId);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  expect(fetchMock.mock.calls[0][0]).toContain("139-35");
+  first.resolve(Response.json(collection(areas[4])));
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+  loader.dispose();
+});
