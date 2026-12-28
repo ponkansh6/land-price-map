@@ -652,9 +652,11 @@ test("境界の取得に失敗しても一覧と詳細を使え、再試行後�
 }) => {
   const path = "**/data/2026/area-detail-139-35.geojson*";
   let requests = 0;
-  await page.route(path, (route) =>
-    ++requests === 1 ? route.fulfill({ status: 503 }) : route.fallback(),
-  );
+  let offline = true;
+  await page.route(path, (route) => {
+    requests++;
+    return offline ? route.fulfill({ status: 503 }) : route.fallback();
+  });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(stationButton(page, 1, "S")).toBeVisible();
@@ -667,13 +669,16 @@ test("境界の取得に失敗しても一覧と詳細を使え、再試行後�
   await expect(alert).toBeVisible();
   await expect(page.getByRole("heading", { name: "S駅", exact: true })).toBeVisible();
   await expect(page.locator(".point-item")).toHaveCount(3);
+  const failedRequests = requests;
+  expect(failedRequests).toBeGreaterThanOrEqual(2);
+  offline = false;
   await alert.getByRole("button", { name: "再試行" }).click();
-  await expect.poll(() => requests).toBe(2);
+  await expect.poll(() => requests).toBe(failedRequests + 1);
   await expect(page.getByText("区域の境界を読み込んでいます…")).toBeHidden();
   await expect(alert).toBeHidden();
   await page.getByRole("button", { name: "S駅 15分超〜60分", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "S駅（広域駅圏）" })).toBeVisible();
-  expect(requests).toBe(2);
+  expect(requests).toBe(failedRequests + 1);
 });
 
 test("選択せずに拡大しても表示範囲の境界に更新され、地図から選べる", async ({ page }) => {

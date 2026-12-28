@@ -239,3 +239,42 @@ test("詳細の反映中に縮小すると線と面を概要に戻し、再拡�
   expect(fetchMock).toHaveBeenCalledOnce();
   loader.dispose();
 });
+
+test("詳細の一時的な取得失敗はキャッシュを使わず再試行し、成功時は警告を出さない", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json(collection(a)));
+  vi.stubGlobal("fetch", fetchMock);
+  const status = vi.fn();
+  const updateData = vi.fn().mockResolvedValue(undefined);
+  const loader = createAreaLoader([a], { updateData }, "", status, vi.fn());
+  loader.refresh(a.bbox);
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith("idle"));
+  expect(status).not.toHaveBeenCalledWith("error");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[1][1].cache).toBe("reload");
+  expect(updateData).toHaveBeenCalledOnce();
+  loader.dispose();
+});
+
+test("取得失敗が続いても再試行は1回までとし、次のズームで同じ地域を再取得する", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const status = vi.fn();
+  const loader = createAreaLoader(
+    [a],
+    { updateData: vi.fn().mockResolvedValue(undefined) },
+    "",
+    status,
+    vi.fn(),
+  );
+  loader.refresh(a.bbox);
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith("error"));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  fetchMock.mockResolvedValueOnce(Response.json(collection(a)));
+  loader.refresh(a.bbox);
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith("idle"));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  loader.dispose();
+});

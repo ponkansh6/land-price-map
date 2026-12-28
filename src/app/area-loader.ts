@@ -77,7 +77,8 @@ export function createAreaLoader(
         }
       }
       onUpdate();
-    } catch {
+    } catch (error) {
+      console.warn("区域境界を地図に反映できませんでした", keys, error);
       applyFailed = true;
     } finally {
       applying = false;
@@ -86,14 +87,25 @@ export function createAreaLoader(
   }
 
   async function load(key: string, signal: AbortSignal) {
-    try {
-      const response = await fetch(`/data/2026/area-detail-${key}.geojson${suffix}`, { signal });
-      if (!response.ok) throw new Error("区域境界を取得できませんでした");
+    const url = `/data/2026/area-detail-${key}.geojson${suffix}`;
+    async function request(cacheMode: RequestCache) {
+      const response = await fetch(url, { signal, cache: cacheMode });
+      if (!response.ok) throw new Error(`区域境界の取得に失敗しました (${response.status})`);
       const data = await response.json();
-      const expected = groups.get(key)!;
-      if (!signal.aborted) cache.set(key, detailUpdates(data, expected));
-    } catch {
-      if (!signal.aborted) failed.add(key);
+      if (!signal.aborted) cache.set(key, detailUpdates(data, groups.get(key)!));
+    }
+    try {
+      try {
+        await request("default");
+      } catch {
+        // Retry once without reusing a stale or incomplete response.
+        if (!signal.aborted) await request("reload");
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        failed.add(key);
+        console.warn("区域境界を読み込めませんでした", url, error);
+      }
     } finally {
       if (pending.get(key)?.signal === signal) {
         pending.delete(key);
@@ -130,7 +142,7 @@ export function createAreaLoader(
           pending.delete(key);
         }
       }
-      for (const key of failed) if (!wanted.includes(key)) failed.delete(key);
+      failed.clear();
       pump();
     },
     retry() {
