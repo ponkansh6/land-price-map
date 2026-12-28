@@ -27,16 +27,41 @@ export function bandForPrice(price: number | null): PriceBand | null {
   return null;
 }
 
-export function pointCircleColorExpression(): unknown[] {
-  return stepExpression("price");
+// 地図の背景（海）色。区域の色はこの色への事前合成で作るため、共通定数として持つ。
+export const MAP_BACKGROUND_COLOR = "#c8e6f3";
+
+// 元色を背景色に不透明度0.68で一度合成した不透明色。区域を半透明で重ねると
+// タイル境界などで二重に塗られた部分だけ濃くなり別の価格帯に見えるため、
+// 区域はこの合成色を不透明で塗る（計画15）。地点と凡例は元色のまま。
+function blendOverBackground(color: string): string {
+  const channel = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  const blended = [1, 3, 5].map((i) =>
+    Math.round((channel(color, i) * 68 + channel(MAP_BACKGROUND_COLOR, i) * 32) / 100)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase(),
+  );
+  return `#${blended.join("")}`;
 }
 
-function stepExpression(field: string): unknown[] {
+const AREA_BAND_COLORS: readonly string[] = PRICE_BANDS.map((band) =>
+  blendOverBackground(band.color),
+);
+const AREA_NO_DATA_COLOR = blendOverBackground(NO_DATA_COLOR);
+
+export function pointCircleColorExpression(): unknown[] {
+  return stepExpression(
+    "price",
+    PRICE_BANDS.map((band) => band.color),
+  );
+}
+
+function stepExpression(field: string, colors: readonly string[]): unknown[] {
   return [
     "step",
     ["get", field],
-    PRICE_BANDS[0].color,
-    ...PRICE_BANDS.slice(1).flatMap((band) => [band.min, band.color]),
+    colors[0],
+    ...PRICE_BANDS.slice(1).flatMap((band, i) => [band.min, colors[i + 1]]),
   ];
 }
 
@@ -44,8 +69,8 @@ export function areaFillColorExpression(): unknown[] {
   return [
     "case",
     ["any", ["==", ["get", "displayCount"], 0], ["==", ["get", "displayMedian"], null]],
-    NO_DATA_COLOR,
-    stepExpression("displayMedian"),
+    AREA_NO_DATA_COLOR,
+    stepExpression("displayMedian", AREA_BAND_COLORS),
   ];
 }
 

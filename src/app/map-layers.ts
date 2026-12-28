@@ -1,4 +1,8 @@
-import { areaFillColorExpression, pointCircleColorExpression } from "@/lib/land-price/bands";
+import {
+  MAP_BACKGROUND_COLOR,
+  areaFillColorExpression,
+  pointCircleColorExpression,
+} from "@/lib/land-price/bands";
 
 export const INITIAL_BOUNDS: [[number, number], [number, number]] = [
   [129.3, 30.8],
@@ -20,6 +24,9 @@ export function buildMapStyle() {
       areas: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
+        // 既定0.375pxでは再簡略化後の面が重なり、隣の価格色が手前に出る位置がある。
+        // 0.75pxで付録Aの26点すべて色・区域IDが一致した（計画15）。
+        tolerance: 0.75,
       },
       points: {
         type: "geojson",
@@ -34,7 +41,7 @@ export function buildMapStyle() {
       {
         id: "background",
         type: "background",
-        paint: { "background-color": "#c8e6f3" },
+        paint: { "background-color": MAP_BACKGROUND_COLOR },
       },
       {
         id: "outside-fill",
@@ -43,7 +50,7 @@ export function buildMapStyle() {
         filter: ["==", ["get", "kind"], "outside"],
         paint: {
           "fill-color": areaFillColorExpression(),
-          "fill-opacity": 0.68,
+          "fill-opacity": 1,
         },
       },
       {
@@ -53,7 +60,7 @@ export function buildMapStyle() {
         filter: ["==", ["get", "kind"], "wide"],
         paint: {
           "fill-color": areaFillColorExpression(),
-          "fill-opacity": 0.68,
+          "fill-opacity": 1,
         },
       },
       {
@@ -63,7 +70,7 @@ export function buildMapStyle() {
         filter: ["==", ["get", "kind"], "station"],
         paint: {
           "fill-color": areaFillColorExpression(),
-          "fill-opacity": 0.68,
+          "fill-opacity": 1,
         },
       },
       ...[

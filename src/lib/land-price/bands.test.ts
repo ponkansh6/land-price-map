@@ -59,17 +59,33 @@ describe("price bands", () => {
     ]);
   });
 
-  test("面の式は欠損を先に灰色へ分岐する", () => {
-    const expr = areaFillColorExpression();
-    expect(expr[3]).toEqual([
-      "step",
-      ["get", "displayMedian"],
-      ...pointCircleColorExpression().slice(2),
+  test("面の式は欠損を先に分岐し、区域専用の事前合成色を使う", () => {
+    // 期待色は計画15第3節の表（元色を海色 #c8e6f3 に不透明度0.68で合成）。
+    // 製品の変換関数からは作らない。
+    expect(areaFillColorExpression()).toEqual([
+      "case",
+      ["any", ["==", ["get", "displayCount"], 0], ["==", ["get", "displayMedian"], null]],
+      "#D1DFE1",
+      [
+        "step",
+        ["get", "displayMedian"],
+        "#709DC9",
+        20000,
+        "#76C5C5",
+        40000,
+        "#4FA678",
+        60000,
+        "#C1DF8A",
+        80000,
+        "#EDE14E",
+        100000,
+        "#E18B5F",
+        200000,
+        "#D3707B",
+        500000,
+        "#AB4A7B",
+      ],
     ]);
-    expect(expr[0]).toBe("case");
-    expect(JSON.stringify(expr)).toContain("#D5DBD9");
-    expect(JSON.stringify(expr)).toContain('"displayMedian"');
-    expect(JSON.stringify(expr)).toContain('"displayCount"');
   });
 
   test("表示整形", () => {
