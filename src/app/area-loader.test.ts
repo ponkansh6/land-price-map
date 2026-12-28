@@ -1,3 +1,4 @@
+import type { Polygon } from "geojson";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   type OverviewArea,
@@ -8,7 +9,7 @@ import {
 import { SCHEMA_VERSION } from "@/lib/land-price/schema";
 import { createAreaLoader } from "./area-loader";
 
-function area(code: string, west: number): OverviewArea {
+function area(code: string, west: number): OverviewArea & { geometry: Polygon } {
   const geometry = {
     type: "Polygon" as const,
     coordinates: [
@@ -212,5 +213,29 @@ test("詳細の取得は選択地域から最大4並列で、空きができる�
   expect(fetchMock.mock.calls[0][0]).toContain("139-35");
   first.resolve(Response.json(collection(areas[4])));
   await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+  loader.dispose();
+});
+
+test("詳細の反映中に縮小すると線と面を概要に戻し、再拡大で再利用する", async () => {
+  const overview = { ...a, geometry: b.geometry, municipal: [0, 1], prefectural: [] };
+  const data = collection(a);
+  Object.assign(data.features[0], { municipal: [], prefectural: [1, 2] });
+  const fetchMock = vi.fn().mockResolvedValue(Response.json(data));
+  vi.stubGlobal("fetch", fetchMock);
+  const applying = Promise.withResolvers<void>();
+  const updateData = vi.fn().mockReturnValueOnce(applying.promise).mockResolvedValue(undefined);
+  const loader = createAreaLoader([overview], { updateData }, "", vi.fn(), vi.fn());
+  loader.refresh(a.bbox);
+  await vi.waitFor(() => expect(updateData).toHaveBeenCalledOnce());
+  loader.refresh(null, a.properties.areaId);
+  applying.resolve();
+  await vi.waitFor(() => expect(updateData).toHaveBeenCalledTimes(2));
+  const restored = updateData.mock.calls[1][0].update;
+  expect(restored[0].newGeometry).toEqual(b.geometry);
+  expect(restored[1].newGeometry.coordinates).toEqual([b.geometry.coordinates[0].slice(0, 2)]);
+  expect(loader.geometries.size).toBe(0);
+  loader.refresh(a.bbox);
+  await vi.waitFor(() => expect(loader.geometries.get(a.properties.areaId)).toEqual(a.geometry));
+  expect(fetchMock).toHaveBeenCalledOnce();
   loader.dispose();
 });

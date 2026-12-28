@@ -6,7 +6,7 @@ import type { GeoJSONSource } from "maplibre-gl";
 import type { FeatureCollection } from "geojson";
 import { AreaDetail } from "./area-detail";
 import { AreaList, PAGE_SIZE, type ListKind } from "./area-list";
-import { useMapData, DATA_URL, DATA_SUFFIX, type LoadState } from "./use-map-data";
+import { useMapData, DATA_URL, AREA_SUFFIX, type LoadState } from "./use-map-data";
 import { useLandMap, type Selection } from "./use-land-map";
 import { displayFeatures } from "@/lib/land-price/area-details";
 import { INITIAL_BOUNDS } from "./map-layers";
@@ -172,7 +172,7 @@ export function LandPriceMap() {
     if (!loader) return;
     const b = map.getBounds();
     loader.refresh(
-      map.getZoom() >= 8 ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null,
+      map.getZoom() >= 14 ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null,
       selectionRef.current?.areaId,
     );
   }, []);
@@ -233,7 +233,7 @@ export function LandPriceMap() {
         loaderRef.current = createAreaLoader(
           areas,
           source,
-          DATA_SUFFIX + "&coast=1&merge=1",
+          AREA_SUFFIX,
           setDetailState,
           updateSelectionSource,
         );

@@ -606,6 +606,11 @@ test("駅の一覧を段階的に表示し、未表示の駅も駅名で検索�
   await expect(stationButton(page, 1, "テスト1")).toBeInViewport();
 });
 
+async function zoomIn(page: Page, steps: number) {
+  const button = page.locator(".maplibregl-ctrl-zoom-in");
+  for (let i = 0; i < steps; i++) await button.click();
+}
+
 test("本番の圧縮データで一覧を表示し、地点は選択まで取得しない", async ({ page }) => {
   await page.unroute(overviewPath);
   await page.unroute(detailPath);
@@ -617,6 +622,7 @@ test("本番の圧縮データで一覧を表示し、地点は選択まで取�
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/data/")) requests.push(path);
   });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(page.locator(".area-item").first()).toBeVisible();
   await expect
@@ -624,6 +630,8 @@ test("本番の圧縮データで一覧を表示し、地点は選択まで取�
     .toEqual(["/data/2026/area-overview.geojson.br", "/data/2026/railway-overview.geojson.br"]);
   await page.locator(".area-band-btn").filter({ hasText: "池袋" }).first().click();
   await expect(page.locator(".point-item").first()).toBeVisible();
+  expect(requests.some((path) => path.includes("area-detail-"))).toBe(false);
+  await zoomIn(page, 3);
   await expect.poll(() => requests).toContain("/data/2026/area-detail-139-35.geojson.br");
   await expect(page.getByText("区域の境界を読み込んでいます…")).toBeHidden();
   await expect(page.getByRole("alert").filter({ hasText: "境界" })).toHaveCount(0);
@@ -647,10 +655,14 @@ test("境界の取得に失敗しても一覧と詳細を使え、再試行後�
   await page.route(path, (route) =>
     ++requests === 1 ? route.fulfill({ status: 503 }) : route.fallback(),
   );
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(stationButton(page, 1, "S")).toBeVisible();
   expect(requests).toBe(0);
   await stationButton(page, 1, "S").click();
+  await expect(page.locator(".point-item")).toHaveCount(3);
+  expect(requests).toBe(0);
+  await zoomIn(page, 7);
   const alert = page.getByRole("alert").filter({ hasText: "簡略表示" });
   await expect(alert).toBeVisible();
   await expect(page.getByRole("heading", { name: "S駅", exact: true })).toBeVisible();
@@ -683,8 +695,9 @@ test("選択せずに拡大しても表示範囲の境界に更新され、地�
   });
   await page.goto("/");
   await expect(stationButton(page, 2, "T")).toBeVisible();
-  const zoomIn = page.locator(".maplibregl-ctrl-zoom-in");
-  for (let i = 0; i < 5; i++) await zoomIn.click();
+  await zoomIn(page, 9);
+  expect(requests).toEqual([]);
+  await zoomIn(page, 3);
   await expect.poll(() => requests).toEqual(["/data/2026/area-detail-137-38.geojson.br"]);
   const canvas = page.locator(".maplibregl-canvas");
   await expect(async () => {
@@ -716,6 +729,7 @@ test("実データで新石切を選択でき、神奈川のセンター南は�
   await page.unroute(overviewPath);
   await page.unroute(detailPath);
   await page.unroute("**/data/2026/points.geojson*");
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const search = page.getByLabel("駅名で絞り込み");
   await expect(page.locator(".area-item").first()).toBeVisible();
@@ -725,6 +739,7 @@ test("実データで新石切を選択でき、神奈川のセンター南は�
   const detail = page.waitForResponse(/area-detail-135-34/);
   await stationButton(page, 0, "新石切").click();
   await expect(page.getByRole("heading", { name: "新石切駅" })).toBeVisible();
+  await zoomIn(page, 3);
   await detail;
   await expect(page.locator(".point-item").first()).toBeVisible();
   await page.waitForLoadState("networkidle");

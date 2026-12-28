@@ -5,6 +5,7 @@ import { brotliCompress, constants } from "node:zlib";
 import mapshaper from "mapshaper";
 import { detailKey, geometryBounds, hasBounds } from "../src/lib/land-price/area-details.ts";
 import { pointInGeometry, validGeometry } from "../src/lib/land-price/geometry.ts";
+import { overviewShapes, trimMergedFill } from "../src/lib/land-price/display-geometry.ts";
 import { mergeZones } from "../src/lib/land-price/merge-zones.ts";
 import { isAreasCollection } from "../src/lib/land-price/collections.ts";
 
@@ -74,9 +75,41 @@ function planarArea(geometry) {
   return total;
 }
 
-const simplified = await simplify(500, 0.0001);
+// Only the generated fill is adjusted. Never move the coastline, fit
+// bounds, station outlines, source data or the ownership of a sample.
+for (const [id, { coastalDisplay }] of merged) {
+  const fill = coastalDisplay.fill;
+  if (zones[id] || fill?.type !== "MultiPolygon") continue;
+  const trimmed = trimMergedFill(fill);
+  const bounds = geometryBounds(fill);
+  const area = planarArea(fill);
+  if (
+    geometryBounds(trimmed).every((v, i) => v === bounds[i]) &&
+    Math.abs(planarArea(trimmed) - area) <= area * 0.0001 &&
+    (pointsByArea[id] ?? []).every(
+      ({ geometry: { coordinates: p } }) =>
+        pointInGeometry(p, fill) === pointInGeometry(p, trimmed),
+    )
+  )
+    coastalDisplay.fill = trimmed;
+}
+
+const candidates = await simplify(200, 0.0001);
+const simplified = overviewShapes(
+  areas.features.map(({ properties: { areaId }, geometry }, i) => {
+    const display = merged.get(areaId)?.coastalDisplay ?? zones[areaId];
+    const fixed = display || remaining.has(areaId);
+    const area = planarArea(geometry);
+    return {
+      source: display?.fill ?? remaining.get(areaId) ?? geometry,
+      coarse: fixed ? null : candidates[i],
+      accept: (shape) => Math.abs(planarArea(shape) - area) <= area * 0.25,
+      points: (pointsByArea[areaId] ?? []).map((p) => p.geometry.coordinates),
+    };
+  }),
+);
 const details = await simplify(10, 0.00001);
-const chunks = new Map();
+const byId = new Map();
 const overview = areas.features
   .map(({ properties, geometry }, index) => {
     // Use the exact remaining fragments. Simplified outlines still include absorbed land.
@@ -122,30 +155,39 @@ const overview = areas.features
       geometry = detail;
     const bbox = geometryBounds(geometry);
     const coarse = simplified[index];
-    if (
-      !coarse ||
-      Math.abs(planarArea(coarse) - originalArea) > originalArea * 0.25 ||
-      JSON.stringify(coarse) === JSON.stringify(geometry)
-    ) {
+    if (JSON.stringify(coarse) === JSON.stringify(geometry)) {
       return { type: "Feature", properties, bbox, geometry, fullResolution: true };
     }
-    const key = detailKey(bbox);
-    if (!chunks.has(key)) chunks.set(key, []);
-    chunks.get(key).push({ type: "Feature", id: areaId, properties: null, geometry });
+    byId.set(areaId, { type: "Feature", id: areaId, properties: null, geometry });
     return { type: "Feature", properties, bbox, geometry: coarse };
   })
   .filter(Boolean);
 import { markBorders } from "../src/lib/land-price/borders.ts";
 markBorders(overview);
-const byId = new Map([...chunks.values()].flat().map((f) => [f.id, f]));
 const fine = overview.map((f) => ({
   ...f,
   geometry: byId.get(f.properties.areaId)?.geometry ?? f.geometry,
 }));
 markBorders(fine);
-for (const f of fine) {
-  const detail = byId.get(f.properties.areaId);
-  if (!detail) continue;
+// Even an unchanged polygon can gain or lose shared edges when its
+// neighbour changes resolution. Encode these line-only changes in order.
+const chunks = new Map();
+for (const [i, f] of fine.entries()) {
+  const id = f.properties.areaId;
+  const initial = overview[i];
+  let detail = byId.get(id);
+  if (!detail) {
+    if (
+      JSON.stringify(initial.municipal) === JSON.stringify(f.municipal) &&
+      JSON.stringify(initial.prefectural) === JSON.stringify(f.prefectural)
+    )
+      continue;
+    delete initial.fullResolution;
+    detail = { type: "Feature", id, properties: null, geometry: f.geometry };
+  }
+  const key = detailKey(initial.bbox);
+  if (!chunks.has(key)) chunks.set(key, []);
+  chunks.get(key).push(detail);
   if (f.municipal) detail.municipal = f.municipal;
   if (f.prefectural) detail.prefectural = f.prefectural;
 }

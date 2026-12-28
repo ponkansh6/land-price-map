@@ -43,7 +43,7 @@ export function markBorders(areas: Area[]) {
     for (const field of ["municipal", "prefectural"] as const) {
       if (!a[field]) continue;
       const runs: number[] = [];
-      for (const i of a[field].sort((x, y) => x - y)) {
+      for (const i of new Set(a[field].sort((x, y) => x - y))) {
         if (runs.at(-1) === i) runs[runs.length - 1]++;
         else runs.push(i, i + 1);
       }
