@@ -9,8 +9,36 @@ export const INITIAL_BOUNDS: [[number, number], [number, number]] = [
   [146.1, 45.7],
 ];
 
+function prefectureLayers(kind: "prefecture" | "zone-prefecture") {
+  const id = kind + "-outline";
+  return [true, false].map((halo) => {
+    const extra = halo ? 1.2 : 0;
+    return {
+      id: halo ? id + "-halo" : id,
+      type: "line",
+      source: "areas",
+      filter: ["==", ["get", "kind"], kind],
+      ...(kind === "zone-prefecture" && { layout: { "line-cap": "butt", "line-join": "round" } }),
+      paint: {
+        "line-color": halo ? "#ffffff" : "#374151",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          4,
+          0.45 + extra,
+          8,
+          1.2 + extra,
+          12,
+          1.65 + extra,
+        ],
+        "line-opacity": halo ? 0.5 : 0.9,
+      },
+    };
+  });
+}
+
 export function buildMapStyle() {
-  const prefectureWidth = ["interpolate", ["linear"], ["zoom"], 4, 0.24, 8, 0.82, 12, 1.65];
   const stationOutlineOpacity = ["interpolate", ["linear"], ["zoom"], 8, 0, 10, 0.35, 12, 0.95];
 
   return {
@@ -74,33 +102,7 @@ export function buildMapStyle() {
           "fill-opacity": 1,
         },
       },
-      {
-        // Prefecture border inside station/wide zones (plan 18): above the
-        // fills, below railways/borders/outlines/points/selection, and
-        // the same width as the outside border with lower opacity.
-        id: "zone-prefecture-outline",
-        type: "line",
-        source: "areas",
-        filter: ["==", ["get", "kind"], "zone-prefecture"],
-        layout: { "line-cap": "butt", "line-join": "round" },
-        paint: {
-          "line-color": "#5b6b66",
-          "line-width": prefectureWidth,
-          "line-opacity": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            4,
-            0.25,
-            8,
-            0.45,
-            12,
-            0.6,
-            15,
-            0.65,
-          ],
-        },
-      },
+      ...prefectureLayers("zone-prefecture"),
       ...[
         {
           railClass: "regular",
@@ -163,17 +165,7 @@ export function buildMapStyle() {
           "line-opacity": 0.9,
         },
       },
-      {
-        id: "prefecture-outline",
-        type: "line",
-        source: "areas",
-        filter: ["==", ["get", "kind"], "prefecture"],
-        paint: {
-          "line-color": "#5b6b66",
-          "line-width": prefectureWidth,
-          "line-opacity": 0.9,
-        },
-      },
+      ...prefectureLayers("prefecture"),
       {
         id: "wide-outline",
         type: "line",

@@ -182,12 +182,13 @@ test("補線の表示・非表示で県境上の画素だけが変わる", async
       );
     }
     const shown = await pixels();
-    map.setLayoutProperty("zone-prefecture-outline", "visibility", "none");
+    const layers = ["zone-prefecture-outline-halo", "zone-prefecture-outline"];
+    for (const id of layers) map.setLayoutProperty(id, "visibility", "none");
     let hidden;
     try {
       hidden = await pixels();
     } finally {
-      map.setLayoutProperty("zone-prefecture-outline", "visibility", "visible");
+      for (const id of layers) map.setLayoutProperty(id, "visibility", "visible");
       map.triggerRepaint();
     }
     const p = map.project(point);

@@ -28,7 +28,7 @@ test("各ズームで新幹線、特急、一般の順。県境だけ少し太�
     const p = layers.find((l) => l.id === id)!.paint as Record<string, unknown>;
     return (p["line-width"] as number[]).filter((_, i) => i >= 4 && i % 2 === 0);
   }
-  expect(widths("prefecture-outline")).toEqual([0.24, 0.82, 1.65]);
+  expect(widths("prefecture-outline")).toEqual([0.45, 1.2, 1.65]);
   expect(widths("other-outline")).toEqual([0.2, 0.7, 1.4]);
   expect(widths("areas-outline")).toEqual([0.12, 0.4, 0.8]);
   expect(widths("railway")).toEqual([0.45, 0.55, 0.7, 1, 1.6]);
@@ -91,11 +91,11 @@ test("areasソースだけ再簡略化を止める（tolerance 0）", () => {
   }
 });
 
-test("駅圏内県境は塗りの上・鉄道の下で駅圏外の県境と同じ太さの淡い実線", () => {
+test("駅圏内県境は塗りの上・鉄道の下で駅圏外の県境と同じ太さ・濃さの実線", () => {
   const layers = buildMapStyle().layers;
   const ids = layers.map((l) => l.id);
   const zone = layers.find((l) => l.id === "zone-prefecture-outline")!;
-  expect(ids.indexOf("zone-prefecture-outline")).toBe(ids.indexOf("station-fill") + 1);
+  expect(ids.indexOf("zone-prefecture-outline-halo")).toBe(ids.indexOf("station-fill") + 1);
   expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("railway-casing"));
   expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("prefecture-outline"));
   expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("station-outline"));
@@ -108,26 +108,49 @@ test("駅圏内県境は塗りの上・鉄道の下で駅圏外の県境と同�
     layout: { "line-cap": "butt", "line-join": "round" },
   });
   const paint = zone.paint as Record<string, unknown>;
-  expect(paint["line-color"]).toBe("#5b6b66");
+  expect(paint["line-color"]).toBe("#374151");
   expect(paint).not.toHaveProperty("line-dasharray");
-  expect(paint["line-opacity"]).toEqual([
-    "interpolate",
-    ["linear"],
-    ["zoom"],
-    4,
-    0.25,
-    8,
-    0.45,
-    12,
-    0.6,
-    15,
-    0.65,
-  ]);
-  // Existing prefecture border keeps its width and opacity.
+  expect(paint["line-opacity"]).toBe(0.9);
   const existing = layers.find((l) => l.id === "prefecture-outline")!.paint as Record<
     string,
     unknown
   >;
   expect(paint["line-width"]).toEqual(existing["line-width"]);
   expect(existing["line-opacity"]).toBe(0.9);
+});
+
+test("駅圏内外の県境は低倍率で太くし、直下に本線より1.2px太い白縁を描く", () => {
+  const { layers } = buildMapStyle();
+  for (const kind of ["zone-prefecture", "prefecture"]) {
+    const id = kind + "-outline";
+    const index = layers.findIndex((layer) => layer.id === id);
+    const line = layers[index];
+    const halo = layers[index - 1];
+    expect(line.paint).toMatchObject({
+      "line-color": "#374151",
+      "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.45, 8, 1.2, 12, 1.65],
+      "line-opacity": 0.9,
+    });
+    expect(halo).toMatchObject({
+      id: id + "-halo",
+      type: "line",
+      source: "areas",
+      filter: ["==", ["get", "kind"], kind],
+      paint: {
+        "line-color": "#ffffff",
+        "line-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          4,
+          1.65,
+          8,
+          2.4,
+          12,
+          expect.closeTo(2.85),
+        ],
+        "line-opacity": 0.5,
+      },
+    });
+  }
 });
