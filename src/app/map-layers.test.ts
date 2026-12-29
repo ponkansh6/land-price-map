@@ -91,7 +91,7 @@ test("areasソースだけ再簡略化を止める（tolerance 0）", () => {
   }
 });
 
-test("駅圏内県境は塗りの上・鉄道の下で既存県境より細く淡い実線", () => {
+test("駅圏内県境は塗りの上・鉄道の下で駅圏外の県境と同じ太さの淡い実線", () => {
   const layers = buildMapStyle().layers;
   const ids = layers.map((l) => l.id);
   const zone = layers.find((l) => l.id === "zone-prefecture-outline")!;
@@ -110,19 +110,6 @@ test("駅圏内県境は塗りの上・鉄道の下で既存県境より細く�
   const paint = zone.paint as Record<string, unknown>;
   expect(paint["line-color"]).toBe("#5b6b66");
   expect(paint).not.toHaveProperty("line-dasharray");
-  expect(paint["line-width"]).toEqual([
-    "interpolate",
-    ["linear"],
-    ["zoom"],
-    4,
-    0.2,
-    8,
-    0.55,
-    12,
-    1,
-    15,
-    1.2,
-  ]);
   expect(paint["line-opacity"]).toEqual([
     "interpolate",
     ["linear"],
@@ -141,5 +128,6 @@ test("駅圏内県境は塗りの上・鉄道の下で既存県境より細く�
     string,
     unknown
   >;
+  expect(paint["line-width"]).toEqual(existing["line-width"]);
   expect(existing["line-opacity"]).toBe(0.9);
 });

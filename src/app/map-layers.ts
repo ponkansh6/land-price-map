@@ -10,6 +10,7 @@ export const INITIAL_BOUNDS: [[number, number], [number, number]] = [
 ];
 
 export function buildMapStyle() {
+  const prefectureWidth = ["interpolate", ["linear"], ["zoom"], 4, 0.24, 8, 0.82, 12, 1.65];
   const stationOutlineOpacity = ["interpolate", ["linear"], ["zoom"], 8, 0, 10, 0.35, 12, 0.95];
 
   return {
@@ -76,7 +77,7 @@ export function buildMapStyle() {
       {
         // Prefecture border inside station/wide zones (plan 18): above the
         // fills, below railways/borders/outlines/points/selection, and
-        // thinner and fainter than the existing prefecture border.
+        // the same width as the outside border with lower opacity.
         id: "zone-prefecture-outline",
         type: "line",
         source: "areas",
@@ -84,7 +85,7 @@ export function buildMapStyle() {
         layout: { "line-cap": "butt", "line-join": "round" },
         paint: {
           "line-color": "#5b6b66",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.55, 12, 1, 15, 1.2],
+          "line-width": prefectureWidth,
           "line-opacity": [
             "interpolate",
             ["linear"],
@@ -169,7 +170,7 @@ export function buildMapStyle() {
         filter: ["==", ["get", "kind"], "prefecture"],
         paint: {
           "line-color": "#5b6b66",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.24, 8, 0.82, 12, 1.65],
+          "line-width": prefectureWidth,
           "line-opacity": 0.9,
         },
       },
