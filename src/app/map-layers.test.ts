@@ -83,9 +83,9 @@ test("区域3層は順序・source・filterを保ち事前合成色を不透明�
   expect(ids.indexOf("selection-fill")).toBeGreaterThan(ids.indexOf("points-circle"));
 });
 
-test("areasソースだけ再簡略化の許容値を0.75pxにする", () => {
+test("areasソースだけ再簡略化を止める（tolerance 0）", () => {
   const sources = buildMapStyle().sources as Record<string, Record<string, unknown>>;
-  expect(sources.areas.tolerance).toBe(0.75);
+  expect(sources.areas.tolerance).toBe(0);
   for (const id of ["railways", "points", "selection"]) {
     expect(sources[id]).not.toHaveProperty("tolerance");
   }

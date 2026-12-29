@@ -24,9 +24,9 @@ export function buildMapStyle() {
       areas: {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
-        // 既定0.375pxでは再簡略化後の面が重なり、隣の価格色が手前に出る位置がある。
-        // 0.75pxで付録Aの26点すべて色・区域IDが一致した（計画15）。
-        tolerance: 0.75,
+        // 概要（200m）・詳細（10m）とも生成時に簡略化済み。再簡略化すると
+        // 低倍率で小さな駅圏が消えるため止める（計画17。計画15の不透明色は維持）。
+        tolerance: 0,
       },
       points: {
         type: "geojson",

@@ -611,6 +611,68 @@ async function zoomIn(page: Page, steps: number) {
   for (let i = 0; i < steps; i++) await button.click();
 }
 
+// 地図参照はテスト内だけに限定し、ズーム値と描画完了を観測する（計画17）。
+async function waitMapIdle(page: Page) {
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector(".map-canvas") as unknown as Record<string, unknown> | null;
+      const key = el && Object.keys(el).find((k) => k.startsWith("__reactFiber"));
+      if (!el || !key) return false;
+      type Fiber = { memoizedState: unknown; return: Fiber | null };
+      type Hook = { memoizedState: unknown; next: Hook | null };
+      let fiber = el[key] as Fiber | null;
+      while (fiber) {
+        let hook = fiber.memoizedState as Hook | null;
+        while (hook) {
+          const v = hook.memoizedState as { current?: unknown } | null;
+          const candidate = (v && typeof v === "object" && "current" in v ? v.current : v) as {
+            loaded?: unknown;
+            isMoving?: unknown;
+          } | null;
+          if (
+            candidate &&
+            typeof candidate.loaded === "function" &&
+            typeof candidate.isMoving === "function"
+          )
+            return (
+              (candidate.loaded as () => boolean)() && !(candidate.isMoving as () => boolean)()
+            );
+          hook = hook.next;
+        }
+        fiber = fiber.return;
+      }
+      return false;
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+}
+
+async function mapZoom(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const el = document.querySelector(".map-canvas") as unknown as Record<string, unknown> | null;
+    const key = el && Object.keys(el).find((k) => k.startsWith("__reactFiber"));
+    if (!el || !key) return -1;
+    type Fiber = { memoizedState: unknown; return: Fiber | null };
+    type Hook = { memoizedState: unknown; next: Hook | null };
+    let fiber = el[key] as Fiber | null;
+    while (fiber) {
+      let hook = fiber.memoizedState as Hook | null;
+      while (hook) {
+        const v = hook.memoizedState as { current?: unknown } | null;
+        const candidate = (v && typeof v === "object" && "current" in v ? v.current : v) as {
+          getZoom?: unknown;
+        } | null;
+        if (candidate && typeof candidate.getZoom === "function")
+          return (candidate.getZoom as () => number)();
+        hook = hook.next;
+      }
+      fiber = fiber.return;
+    }
+    return -1;
+  });
+}
+
 test("本番の圧縮データで一覧を表示し、地点は選択まで取得しない", async ({ page }) => {
   await page.unroute(overviewPath);
   await page.unroute(detailPath);
@@ -744,7 +806,18 @@ test("実データで新石切を選択でき、神奈川のセンター南は�
   const detail = page.waitForResponse(/area-detail-135-34/);
   await stationButton(page, 0, "新石切").click();
   await expect(page.getByRole("heading", { name: "新石切駅" })).toBeVisible();
-  await zoomIn(page, 3);
+  // 計画17: tolerance 0 では初期描画が重く、選択の fitBounds 確定前に拡大すると
+  // 拡大操作が打ち消されるため、読み込み完了を待ってから拡大する。
+  // この待ちで初期描画中の操作タイミング退行は検知できないため、性能は別途実測する
+  // （実アプリ初期表示の中央値 4373ms→5146ms、検証16の描画中央値も増加）。
+  await waitMapIdle(page);
+  // 詳細切替の z14 に到達するまで、各拡大の完了（ズーム値）を観測してから次を押す。
+  for (let i = 0; i < 6 && (await mapZoom(page)) < 14; i++) {
+    const before = await mapZoom(page);
+    await page.locator(".maplibregl-ctrl-zoom-in").click();
+    await expect.poll(() => mapZoom(page), { timeout: 15_000 }).toBeGreaterThan(before + 0.95);
+  }
+  await expect.poll(() => mapZoom(page)).toBeGreaterThanOrEqual(14);
   await detail;
   await expect(page.locator(".point-item").first()).toBeVisible();
   await page.waitForLoadState("networkidle");

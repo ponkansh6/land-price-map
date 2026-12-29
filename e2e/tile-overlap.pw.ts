@@ -465,3 +465,40 @@ test("通常表示で市ヶ谷・千葉みなと・一ノ割をクリックす�
     await expect(page.locator(".detail-card")).toContainText("円/㎡");
   }
 });
+
+// 計画17: 低倍率でも概要の面が再簡略化で消えず、東京の格子点すべてに表示面がある。
+async function lowZoomMissing(page: Page, zoom: number) {
+  await jump(page, [139.675, 35.7675], zoom);
+  return page.evaluate(() => {
+    const map = (window as unknown as Record<string, any>).__plan15Map;
+    const layers = ["station-fill", "wide-fill", "outside-fill"];
+    const visible = map.queryRenderedFeatures({ layers });
+    if (visible.length === 0) throw new Error("概要の面が投入されていない");
+    const missing: Array<[number, number]> = [];
+    for (let i = 0; i < 20; i++) {
+      for (let j = 0; j < 20; j++) {
+        const lng = 139.55 + (139.8 - 139.55) * ((i + 0.5) / 20);
+        const lat = 35.685 + (35.85 - 35.685) * ((j + 0.5) / 20);
+        const p = map.project([lng, lat]);
+        const features = map.queryRenderedFeatures([p.x, p.y], { layers });
+        if (!features.some((f: any) => f.properties?.areaId)) missing.push([lng, lat]);
+      }
+    }
+    return missing;
+  });
+}
+
+test("低倍率の東京 z4〜6 と z4 復帰で格子点400点すべてに表示面がある", async ({ page }) => {
+  test.setTimeout(120_000);
+  await captureMap(page);
+  for (const zoom of [4, 5, 6, 4]) {
+    const missing = await lowZoomMissing(page, zoom);
+    expect(
+      missing.length,
+      `z${zoom} 未取得 ${missing.length}/400 先頭: ${missing
+        .slice(0, 5)
+        .map((p) => p.join(","))
+        .join(" / ")}`,
+    ).toBe(0);
+  }
+});
