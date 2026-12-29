@@ -1,4 +1,4 @@
-import { borderFeatures } from "@/lib/land-price/borders";
+import { borderFeatures, zonePrefectureFeature } from "@/lib/land-price/borders";
 import type { GeoJSONSource } from "maplibre-gl";
 import {
   detailKey,
@@ -12,15 +12,27 @@ export type DetailState = "idle" | "loading" | "error";
 
 function detailUpdates(data: unknown, expected: OverviewArea[]) {
   const update = readDetails(data, expected);
-  const borders = update.flatMap(({ newGeometry, municipal, prefectural }, i) => {
-    if (municipal === undefined && prefectural === undefined) return [];
-    return borderFeatures({
-      properties: expected[i].properties,
-      geometry: newGeometry,
-      municipal,
-      prefectural,
-    }).map((f) => ({ id: String(f.id), newGeometry: f.geometry }));
-  });
+  const borders = update.flatMap(
+    ({ newGeometry, municipal, prefectural, zonePrefectureLines }, i) => {
+      const features =
+        municipal === undefined && prefectural === undefined
+          ? []
+          : borderFeatures({
+              properties: expected[i].properties,
+              geometry: newGeometry,
+              municipal,
+              prefectural,
+            });
+      const zone = zonePrefectureFeature({
+        properties: expected[i].properties,
+        zonePrefectureLines,
+      });
+      return [...features, ...(zone ? [zone] : [])].map((f) => ({
+        id: String(f.id),
+        newGeometry: f.geometry,
+      }));
+    },
+  );
   return { update: update.map(({ id, newGeometry }) => ({ id, newGeometry })), borders };
 }
 export function createAreaLoader(
@@ -30,7 +42,7 @@ export function createAreaLoader(
   onState: (state: DetailState) => void,
   onUpdate: () => void,
 ) {
-  const refinable = areas.filter((area) => !area.fullResolution);
+  const refinable = areas.filter((area) => !area.fullResolution || area.zonePrefectureDetail);
   const groups = new Map<string, OverviewArea[]>();
   for (const area of refinable) {
     const key = detailKey(area.bbox);
@@ -57,11 +69,21 @@ export function createAreaLoader(
         if (showDetail) return cache.get(key)!;
         const group = groups.get(key)!;
         return {
-          update: group.map((a) => ({ id: a.properties.areaId, newGeometry: a.geometry })),
-          borders: group.flatMap(borderFeatures).map((f) => ({
-            id: String(f.id),
-            newGeometry: f.geometry,
+          update: group.map((a) => ({
+            id: a.properties.areaId,
+            // Restore the initially displayed face: the coastal fill when
+            // present, not the pre-clip geometry.
+            newGeometry: a.coastalDisplay?.fill ?? a.geometry,
           })),
+          borders: group
+            .flatMap((a) => {
+              const zone = zonePrefectureFeature(a);
+              return [...borderFeatures(a), ...(zone ? [zone] : [])];
+            })
+            .map((f) => ({
+              id: String(f.id),
+              newGeometry: f.geometry,
+            })),
         };
       });
       await source.updateData({

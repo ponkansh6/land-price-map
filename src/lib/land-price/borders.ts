@@ -4,6 +4,7 @@ type Area = {
   properties: { areaId: string; kind: string; code?: string };
   municipal?: number[];
   prefectural?: number[];
+  zonePrefectureLines?: number[][][];
 };
 function rings(g: Area["geometry"]) {
   return g.type === "Polygon" ? g.coordinates : g.coordinates.flat();
@@ -80,4 +81,19 @@ export function borderFeatures(a: Area): Feature<MultiLineString>[] {
     properties: { kind: kinds[i] },
     geometry: { type: "MultiLineString", coordinates },
   }));
+}
+
+// Prefecture border inside a station/wide zone (plan 18). Registered from
+// the start (possibly empty) so detail updates can replace it by id.
+// No areaId property: clicks keep selecting the zone face underneath.
+export function zonePrefectureFeature(
+  a: Pick<Area, "properties" | "zonePrefectureLines">,
+): Feature<MultiLineString> | null {
+  if (a.zonePrefectureLines === undefined) return null;
+  return {
+    type: "Feature",
+    id: "zone-prefecture:" + a.properties.areaId,
+    properties: { kind: "zone-prefecture" },
+    geometry: { type: "MultiLineString", coordinates: a.zonePrefectureLines },
+  };
 }

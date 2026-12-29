@@ -73,6 +73,33 @@ export function buildMapStyle() {
           "fill-opacity": 1,
         },
       },
+      {
+        // Prefecture border inside station/wide zones (plan 18): above the
+        // fills, below railways/borders/outlines/points/selection, and
+        // thinner and fainter than the existing prefecture border.
+        id: "zone-prefecture-outline",
+        type: "line",
+        source: "areas",
+        filter: ["==", ["get", "kind"], "zone-prefecture"],
+        layout: { "line-cap": "butt", "line-join": "round" },
+        paint: {
+          "line-color": "#5b6b66",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.2, 8, 0.55, 12, 1, 15, 1.2],
+          "line-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            0.25,
+            8,
+            0.45,
+            12,
+            0.6,
+            15,
+            0.65,
+          ],
+        },
+      },
       ...[
         {
           railClass: "regular",

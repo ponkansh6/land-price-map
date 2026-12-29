@@ -14,6 +14,10 @@ export type OverviewArea = AreaFeature & {
   };
   municipal?: number[];
   prefectural?: number[];
+  zonePrefectureLines?: number[][][];
+  // Face is final at overview resolution, but the zone prefecture line
+  // still changes in the detail data and must be fetched (plan 18).
+  zonePrefectureDetail?: true;
   fullResolution?: true;
 };
 
@@ -26,9 +30,30 @@ function validRuns(runs: unknown): runs is number[] | undefined {
   );
 }
 
+export function validZonePrefectureLines(lines: unknown): lines is number[][][] | undefined {
+  return (
+    lines === undefined ||
+    (Array.isArray(lines) &&
+      lines.every(
+        (line) =>
+          Array.isArray(line) &&
+          line.length >= 2 &&
+          line.every(validPosition) &&
+          line.every((p, i) => i === 0 || p[0] !== line[i - 1][0] || p[1] !== line[i - 1][1]),
+      ))
+  );
+}
+
 export function hasBounds(area: AreaFeature): area is OverviewArea {
   const marked = area as OverviewArea;
   if (!validRuns(marked.municipal) || !validRuns(marked.prefectural)) return false;
+  if (!validZonePrefectureLines(marked.zonePrefectureLines)) return false;
+  if (marked.zonePrefectureLines !== undefined && area.properties.kind === "outside") return false;
+  if (
+    "zonePrefectureDetail" in area &&
+    (area.zonePrefectureDetail !== true || marked.zonePrefectureLines === undefined)
+  )
+    return false;
   if ("fullResolution" in area && area.fullResolution !== true) return false;
   if ("coastalDisplay" in area) {
     const c = area.coastalDisplay;
@@ -98,7 +123,7 @@ export function readDetails(value: unknown, expected: OverviewArea[]) {
     throw new Error("区域境界データが不足しています");
   // The generator preserves the overview order within each file.
   const features = value.features;
-  return expected.map(({ properties, bbox }, index) => {
+  return expected.map(({ properties, bbox, zonePrefectureLines, coastalDisplay }, index) => {
     const feature = features[index];
     if (
       !isRecord(feature) ||
@@ -107,8 +132,20 @@ export function readDetails(value: unknown, expected: OverviewArea[]) {
       !validGeometry(feature.geometry) ||
       !validRuns(feature.municipal) ||
       !validRuns(feature.prefectural) ||
-      (properties.kind === "station" && feature.geometry.type !== "Polygon") ||
-      geometryBounds(feature.geometry).some((v, i) => v !== bbox[i])
+      !validZonePrefectureLines(feature.zonePrefectureLines) ||
+      (feature.zonePrefectureLines === undefined) !== (zonePrefectureLines === undefined) ||
+      // Line-only detail for a coastal face carries the clipped fill,
+      // which may be a MultiPolygon with bounds inside the bbox.
+      (properties.kind === "station" &&
+        feature.geometry.type !== "Polygon" &&
+        coastalDisplay?.fill?.type !== "MultiPolygon") ||
+      (geometryBounds(feature.geometry).some((v, i) => v !== bbox[i]) &&
+        !(
+          coastalDisplay?.fill &&
+          geometryBounds(feature.geometry).every(
+            (v, i) => v === geometryBounds(coastalDisplay.fill!)[i],
+          )
+        ))
     )
       throw new Error("区域境界データの形式が不正です");
     return {
@@ -116,6 +153,7 @@ export function readDetails(value: unknown, expected: OverviewArea[]) {
       newGeometry: feature.geometry,
       municipal: feature.municipal,
       prefectural: feature.prefectural,
+      zonePrefectureLines: feature.zonePrefectureLines,
     };
   });
 }

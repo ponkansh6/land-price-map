@@ -10,7 +10,7 @@ import { useMapData, DATA_URL, AREA_SUFFIX, type LoadState } from "./use-map-dat
 import { useLandMap, type Selection } from "./use-land-map";
 import { displayFeatures } from "@/lib/land-price/area-details";
 import { INITIAL_BOUNDS } from "./map-layers";
-import { borderFeatures } from "@/lib/land-price/borders";
+import { borderFeatures, zonePrefectureFeature } from "@/lib/land-price/borders";
 import { createAreaLoader, type DetailState } from "./area-loader";
 import { MapLegend } from "./map-legend";
 import { RAIL_VERSION, readRailways } from "@/lib/land-price/railway-format";
@@ -225,7 +225,14 @@ export function LandPriceMap() {
     void source
       .setData({
         type: "FeatureCollection",
-        features: [...areas.flatMap(borderFeatures), ...areas.flatMap((a) => displayFeatures(a))],
+        features: [
+          ...areas.flatMap(borderFeatures),
+          ...areas.flatMap((a) => {
+            const zone = zonePrefectureFeature(a);
+            return zone ? [zone] : [];
+          }),
+          ...areas.flatMap((a) => displayFeatures(a)),
+        ],
       })
       .then(() => {
         if (!active) return;

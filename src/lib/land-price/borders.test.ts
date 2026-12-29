@@ -171,3 +171,43 @@ test("旧データ（prefectural配列なし）は未分類を従来幅の輪郭
     ],
   ]);
 });
+
+import { zonePrefectureFeature } from "./borders";
+test("駅圏内県境は専用kindと一意IDで、クリック用areaIdを持たない", () => {
+  const area = {
+    properties: { kind: "station", areaId: "station:004387" },
+    geometry: {
+      type: "Polygon" as const,
+      coordinates: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+    },
+    zonePrefectureLines: [
+      [
+        [0.5, 0],
+        [0.5, 1],
+      ],
+    ],
+  };
+  expect(zonePrefectureFeature(area)).toEqual({
+    type: "Feature",
+    id: "zone-prefecture:station:004387",
+    properties: { kind: "zone-prefecture" },
+    geometry: { type: "MultiLineString", coordinates: area.zonePrefectureLines },
+  });
+  expect(zonePrefectureFeature({ ...area, zonePrefectureLines: [] })?.geometry.coordinates).toEqual(
+    [],
+  );
+  expect(zonePrefectureFeature({ ...area, zonePrefectureLines: undefined })).toBeNull();
+  expect(
+    borderFeatures({
+      ...area,
+      properties: { kind: "outside", code: "13101", areaId: "outside:13101" },
+    }).map((f) => f.properties?.kind),
+  ).toEqual(["municipal", "prefecture", "other-outline"]);
+});

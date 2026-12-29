@@ -90,3 +90,56 @@ test("areasソースだけ再簡略化を止める（tolerance 0）", () => {
     expect(sources[id]).not.toHaveProperty("tolerance");
   }
 });
+
+test("駅圏内県境は塗りの上・鉄道の下で既存県境より細く淡い実線", () => {
+  const layers = buildMapStyle().layers;
+  const ids = layers.map((l) => l.id);
+  const zone = layers.find((l) => l.id === "zone-prefecture-outline")!;
+  expect(ids.indexOf("zone-prefecture-outline")).toBe(ids.indexOf("station-fill") + 1);
+  expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("railway-casing"));
+  expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("prefecture-outline"));
+  expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("station-outline"));
+  expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("points-circle"));
+  expect(ids.indexOf("zone-prefecture-outline")).toBeLessThan(ids.indexOf("selection-fill"));
+  expect(zone).toMatchObject({
+    type: "line",
+    source: "areas",
+    filter: ["==", ["get", "kind"], "zone-prefecture"],
+    layout: { "line-cap": "butt", "line-join": "round" },
+  });
+  const paint = zone.paint as Record<string, unknown>;
+  expect(paint["line-color"]).toBe("#5b6b66");
+  expect(paint).not.toHaveProperty("line-dasharray");
+  expect(paint["line-width"]).toEqual([
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    4,
+    0.2,
+    8,
+    0.55,
+    12,
+    1,
+    15,
+    1.2,
+  ]);
+  expect(paint["line-opacity"]).toEqual([
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    4,
+    0.25,
+    8,
+    0.45,
+    12,
+    0.6,
+    15,
+    0.65,
+  ]);
+  // Existing prefecture border keeps its width and opacity.
+  const existing = layers.find((l) => l.id === "prefecture-outline")!.paint as Record<
+    string,
+    unknown
+  >;
+  expect(existing["line-opacity"]).toBe(0.9);
+});

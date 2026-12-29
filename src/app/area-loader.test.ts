@@ -278,3 +278,281 @@ test("取得失敗が続いても再試行は1回までとし、次のズーム�
   expect(fetchMock).toHaveBeenCalledTimes(3);
   loader.dispose();
 });
+
+import { hasBounds } from "@/lib/land-price/area-details";
+test("概要・詳細の駅圏内県境を検証し、片方だけの欠落と不正座標を拒否する", () => {
+  const station = {
+    ...a,
+    properties: { ...a.properties, areaId: "station:000001", kind: "station" as const },
+  } as unknown as OverviewArea & { geometry: Polygon };
+  const lines = [
+    [
+      [140, 35],
+      [140, 35.5],
+    ],
+  ];
+  const detailWith = (zonePrefectureLines: unknown) => ({
+    type: "FeatureCollection",
+    schemaVersion: SCHEMA_VERSION,
+    features: [
+      {
+        type: "Feature",
+        id: station.properties.areaId,
+        geometry: station.geometry,
+        properties: null,
+        ...(zonePrefectureLines === undefined ? {} : { zonePrefectureLines }),
+      },
+    ],
+  });
+  const overview = { ...station, zonePrefectureLines: [] as number[][][] };
+  expect(hasBounds(overview)).toBe(true);
+  expect(readDetails(detailWith(lines), [overview])[0].zonePrefectureLines).toEqual(lines);
+  expect(readDetails(detailWith([]), [overview])[0].zonePrefectureLines).toEqual([]);
+  expect(readDetails(detailWith(undefined), [station])[0].zonePrefectureLines).toBeUndefined();
+  expect(() => readDetails(detailWith(undefined), [overview])).toThrow();
+  expect(() => readDetails(detailWith(lines), [station])).toThrow();
+  for (const bad of [
+    [[[140, 35]]],
+    [
+      [
+        [140, 35],
+        [140, 35],
+      ],
+    ],
+    [
+      [
+        [140, 35],
+        [999, 35],
+      ],
+    ],
+    [
+      [
+        [140, 35],
+        [140, Number.NaN],
+      ],
+    ],
+    "line",
+  ]) {
+    expect(hasBounds({ ...station, zonePrefectureLines: bad } as never)).toBe(false);
+    expect(() => readDetails(detailWith(bad), [overview])).toThrow();
+  }
+  expect(overview.properties).toEqual(station.properties);
+});
+
+test("概要→詳細→概要→再拡大で駅圏内県境が面と同期し古い線が残らない", async () => {
+  const overviewLines = [
+    [
+      [140, 35],
+      [140, 35.2],
+    ],
+  ];
+  const detailLines = [
+    [
+      [140, 35],
+      [140, 35.5],
+    ],
+  ];
+  const station = {
+    ...a,
+    properties: { ...a.properties, areaId: "station:000001", kind: "station" as const },
+    zonePrefectureLines: overviewLines,
+  } as unknown as OverviewArea & { geometry: Polygon };
+  const data = {
+    type: "FeatureCollection",
+    schemaVersion: SCHEMA_VERSION,
+    features: [
+      {
+        type: "Feature",
+        id: station.properties.areaId,
+        geometry: station.geometry,
+        properties: null,
+        zonePrefectureLines: detailLines,
+      },
+    ],
+  };
+  const fetchMock = vi.fn().mockResolvedValue(Response.json(data));
+  vi.stubGlobal("fetch", fetchMock);
+  const updateData = vi.fn().mockResolvedValue(undefined);
+  const status = vi.fn();
+  const loader = createAreaLoader([station], { updateData }, "", status, vi.fn());
+  const lineUpdates = () =>
+    updateData.mock.calls.map((call) =>
+      call[0].update.find((u: { id: string }) => u.id === "zone-prefecture:station:000001"),
+    );
+  loader.refresh(station.bbox);
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith("idle"));
+  expect(lineUpdates()).toEqual([
+    {
+      id: "zone-prefecture:station:000001",
+      newGeometry: { type: "MultiLineString", coordinates: detailLines },
+    },
+  ]);
+  loader.refresh(null);
+  await vi.waitFor(() => expect(updateData).toHaveBeenCalledTimes(2));
+  expect(lineUpdates()[1].newGeometry.coordinates).toEqual(overviewLines);
+  loader.refresh(station.bbox);
+  await vi.waitFor(() => expect(updateData).toHaveBeenCalledTimes(3));
+  expect(lineUpdates()[2].newGeometry.coordinates).toEqual(detailLines);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  loader.dispose();
+});
+
+test("面が最終形状でも線だけ詳細がある区域は詳細を取得する", async () => {
+  const station = {
+    ...a,
+    properties: { ...a.properties, areaId: "station:000001", kind: "station" as const },
+    fullResolution: true as const,
+    zonePrefectureLines: [] as number[][][],
+    zonePrefectureDetail: true as const,
+  } as unknown as OverviewArea & { geometry: Polygon };
+  expect(hasBounds(station)).toBe(true);
+  const data = {
+    type: "FeatureCollection",
+    schemaVersion: SCHEMA_VERSION,
+    features: [
+      {
+        type: "Feature",
+        id: station.properties.areaId,
+        geometry: station.geometry,
+        properties: null,
+        zonePrefectureLines: [
+          [
+            [140, 35],
+            [140, 35.5],
+          ],
+        ],
+      },
+    ],
+  };
+  const fetchMock = vi.fn().mockResolvedValue(Response.json(data));
+  vi.stubGlobal("fetch", fetchMock);
+  const updateData = vi.fn().mockResolvedValue(undefined);
+  const status = vi.fn();
+  const loader = createAreaLoader([station], { updateData }, "", status, vi.fn());
+  loader.refresh(station.bbox);
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith("idle"));
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(
+    updateData.mock.calls[0][0].update.find(
+      (u: { id: string }) => u.id === "zone-prefecture:station:000001",
+    ).newGeometry.coordinates,
+  ).toEqual([
+    [
+      [140, 35],
+      [140, 35.5],
+    ],
+  ]);
+  loader.dispose();
+});
+
+test("沿岸fillがMultiPolygonの駅圏は線だけ詳細でも検証を通る", () => {
+  const fill = {
+    type: "MultiPolygon" as const,
+    coordinates: [
+      [
+        [
+          [140, 35],
+          [140.2, 35],
+          [140.2, 35.2],
+          [140, 35],
+        ],
+      ],
+      [
+        [
+          [140.3, 35.3],
+          [140.4, 35.3],
+          [140.4, 35.4],
+          [140.3, 35.3],
+        ],
+      ],
+    ],
+  };
+  const station = {
+    ...a,
+    properties: { ...a.properties, areaId: "station:000001", kind: "station" as const },
+    fullResolution: true as const,
+    coastalDisplay: { fill, outline: null },
+    zonePrefectureLines: [] as number[][][],
+    zonePrefectureDetail: true as const,
+  } as unknown as OverviewArea & { geometry: Polygon };
+  const data = {
+    type: "FeatureCollection",
+    schemaVersion: SCHEMA_VERSION,
+    features: [
+      {
+        type: "Feature",
+        id: station.properties.areaId,
+        geometry: fill,
+        properties: null,
+        zonePrefectureLines: [
+          [
+            [140.1, 35],
+            [140.1, 35.1],
+          ],
+        ],
+      },
+    ],
+  };
+  expect(readDetails(data, [station])[0].newGeometry).toEqual(fill);
+  // A MultiPolygon detail without a coastal fill is still rejected.
+  const { coastalDisplay: _coastal, ...plain } = station;
+  expect(() => readDetails(data, [plain])).toThrow();
+});
+
+test("沿岸fillの線だけ詳細は縮小復元でも面がfillのまま", async () => {
+  const fill = {
+    type: "MultiPolygon" as const,
+    coordinates: [
+      [
+        [
+          [140, 35],
+          [140.2, 35],
+          [140.2, 35.2],
+          [140, 35],
+        ],
+      ],
+    ],
+  };
+  const station = {
+    ...a,
+    properties: { ...a.properties, areaId: "station:000001", kind: "station" as const },
+    fullResolution: true as const,
+    coastalDisplay: { fill, outline: null },
+    zonePrefectureLines: [] as number[][][],
+    zonePrefectureDetail: true as const,
+  } as unknown as OverviewArea & { geometry: Polygon };
+  const data = {
+    type: "FeatureCollection",
+    schemaVersion: SCHEMA_VERSION,
+    features: [
+      {
+        type: "Feature",
+        id: station.properties.areaId,
+        geometry: fill,
+        properties: null,
+        zonePrefectureLines: [
+          [
+            [140.1, 35],
+            [140.1, 35.1],
+          ],
+        ],
+      },
+    ],
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(data)));
+  const updateData = vi.fn().mockResolvedValue(undefined);
+  const status = vi.fn();
+  const loader = createAreaLoader([station], { updateData }, "", status, vi.fn());
+  const faceGeometries = () =>
+    updateData.mock.calls.map(
+      (call) => call[0].update.find((u: { id: string }) => u.id === "station:000001")?.newGeometry,
+    );
+  loader.refresh(station.bbox);
+  await vi.waitFor(() => expect(status).toHaveBeenLastCalledWith("idle"));
+  loader.refresh(null);
+  await vi.waitFor(() => expect(updateData).toHaveBeenCalledTimes(2));
+  loader.refresh(station.bbox);
+  await vi.waitFor(() => expect(updateData).toHaveBeenCalledTimes(3));
+  expect(faceGeometries()).toEqual([fill, fill, fill]);
+  loader.dispose();
+});

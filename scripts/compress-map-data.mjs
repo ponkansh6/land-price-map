@@ -8,6 +8,10 @@ import { pointInGeometry, validGeometry } from "../src/lib/land-price/geometry.t
 import { overviewShapes, trimMergedFill } from "../src/lib/land-price/display-geometry.ts";
 import { mergeZones } from "../src/lib/land-price/merge-zones.ts";
 import { isAreasCollection } from "../src/lib/land-price/collections.ts";
+import {
+  clipPrefectureLines,
+  readPrefectureLines,
+} from "../src/lib/land-price/prefecture-lines.ts";
 
 const compress = promisify(brotliCompress);
 const dev = process.argv.includes("--dev");
@@ -29,6 +33,16 @@ const areas = JSON.parse(input);
 const { zones, hash } = JSON.parse(await readFile("data/coastal-zones.json", "utf8"));
 if (hash !== createHash("sha256").update(input).digest("hex") || !Object.keys(zones).length)
   throw Error("pnpm data:prepare-coastal-zones を実行してください");
+let prefectureLines;
+try {
+  prefectureLines = readPrefectureLines(
+    JSON.parse(await readFile("data/prefecture-lines.json", "utf8")),
+  );
+} catch {
+  throw new Error(
+    "県境線データがありません。pnpm data:prepare-prefecture-lines を実行してください",
+  );
+}
 const points = await readFile(`${dir}/points.geojson`);
 const features = JSON.parse(points).features;
 const pointsByArea = Object.groupBy(features, (point) => point.properties.areaId);
@@ -169,35 +183,81 @@ const fine = overview.map((f) => ({
   geometry: byId.get(f.properties.areaId)?.geometry ?? f.geometry,
 }));
 markBorders(fine);
+// Plan 18: clip the pre-cut prefecture borders to the displayed
+// station/wide faces at each resolution. Areas with a line at either
+// resolution carry the field at both (possibly empty), so the browser
+// can register the line once and update it by id.
+const zoneFaces = (list) =>
+  list.map((a) => ({
+    areaId: a.properties.areaId,
+    kind: a.properties.kind,
+    geometry: a.coastalDisplay ? a.coastalDisplay.fill : a.geometry,
+  }));
+const overviewZoneLines = clipPrefectureLines(prefectureLines, zoneFaces(overview));
+const fineZoneLines = clipPrefectureLines(prefectureLines, zoneFaces(fine));
+for (const [i, f] of fine.entries()) {
+  const id = f.properties.areaId;
+  const overviewLines = overviewZoneLines.get(id);
+  const fineLines = fineZoneLines.get(id);
+  if (!overviewLines && !fineLines) continue;
+  overview[i].zonePrefectureLines = overviewLines ?? [];
+  f.zonePrefectureLines = fineLines ?? [];
+}
+const zoneLineStats = (map) =>
+  `${map.size} areas, ${[...map.values()].reduce((n, l) => n + l.length, 0)} lines`;
+console.log(
+  `zone prefecture lines: overview ${zoneLineStats(overviewZoneLines)}, detail ${zoneLineStats(fineZoneLines)}`,
+);
 // Even an unchanged polygon can gain or lose shared edges when its
 // neighbour changes resolution. Encode these line-only changes in order.
 const chunks = new Map();
+let lineOnlyChunks = 0;
 for (const [i, f] of fine.entries()) {
   const id = f.properties.areaId;
   const initial = overview[i];
   let detail = byId.get(id);
   if (!detail) {
-    if (
-      JSON.stringify(initial.municipal) === JSON.stringify(f.municipal) &&
-      JSON.stringify(initial.prefectural) === JSON.stringify(f.prefectural)
-    )
-      continue;
-    delete initial.fullResolution;
-    detail = { type: "Feature", id, properties: null, geometry: f.geometry };
+    const borderDiffers =
+      JSON.stringify(initial.municipal) !== JSON.stringify(f.municipal) ||
+      JSON.stringify(initial.prefectural) !== JSON.stringify(f.prefectural);
+    const zoneDiffers =
+      JSON.stringify(initial.zonePrefectureLines) !== JSON.stringify(f.zonePrefectureLines);
+    if (!borderDiffers && !zoneDiffers) continue;
+    if (zoneDiffers && !borderDiffers) {
+      // Keep fullResolution (coastal/merged faces require it); fetch the
+      // detail chunk for the line only.
+      initial.zonePrefectureDetail = true;
+      lineOnlyChunks++;
+    } else delete initial.fullResolution;
+    detail = {
+      type: "Feature",
+      id,
+      properties: null,
+      // Coastal faces keep their clipped fill; its bounds are the bbox.
+      geometry: initial.coastalDisplay?.fill ?? f.geometry,
+    };
   }
   const key = detailKey(initial.bbox);
   if (!chunks.has(key)) chunks.set(key, []);
   chunks.get(key).push(detail);
   if (f.municipal) detail.municipal = f.municipal;
   if (f.prefectural) detail.prefectural = f.prefectural;
+  if (f.zonePrefectureLines !== undefined) detail.zonePrefectureLines = f.zonePrefectureLines;
 }
+console.log(`line-only detail areas: ${lineOnlyChunks}`);
 const collection = (features) => ({
   type: "FeatureCollection",
   schemaVersion: areas.schemaVersion,
   features,
 });
 if (!overview.every(hasBounds) || !isAreasCollection(collection(overview)))
-  throw new Error("簡略化した区域データの形式が不正です");
+  throw new Error(
+    `簡略化した区域データの形式が不正です: ${overview
+      .filter((a) => !hasBounds(a))
+      .slice(0, 10)
+      .map((a) => a.properties.areaId)
+      .join(",")}`,
+  );
 await Promise.all(
   [...chunks].map(([key, features]) =>
     publish(`area-detail-${key}`, JSON.stringify(collection(features))),
